@@ -140,7 +140,9 @@ public class ActivityImportService {
         }
         var author = users.findByIdForUpdate(authorId)
                 .orElseThrow(() -> new CustomException(ErrorCode.FORBIDDEN));
-        if (author.getRole() != UserRole.ADMIN || author.getStatus() != UserStatus.ACTIVE)
+        boolean isServiceAuthor = author.getRole() == UserRole.USER
+                && ActivityImportProperties.SERVICE_AUTHOR_USERNAME.equals(author.getUsername());
+        if (author.getStatus() != UserStatus.ACTIVE || (author.getRole() != UserRole.ADMIN && !isServiceAuthor))
             throw new CustomException(ErrorCode.FORBIDDEN);
         return author;
     }

@@ -190,6 +190,36 @@ class ActivityImportIntegrationTest {
         assertThat(activities.count()).isZero();
     }
 
+    @Test void activeCamnectCanAuthorSignedImportsWithoutAdminPermissions() throws Exception {
+        jdbc.update("update users set role = 'USER' where user_id = ?", authorId);
+        assertThat(post(payload(1)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(imports.count()).isZero();
+
+        jdbc.update("update users set username = 'camnect' where user_id = ?", authorId);
+        when(properties.authorUserId()).thenReturn(null);
+        when(properties.authorUsername()).thenReturn("camnect");
+        assertThat(post(payload(1), "wrong-secret-key", Instant.now().getEpochSecond()).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(readAsUser("/api/admin/verification/documents").getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+
+        var response = post(payload(1));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        long id = response.getBody().at("/data/activityId").asLong();
+        assertThat(service.getActivityDetail(authorId, id, true).author().userId()).isEqualTo(authorId);
+
+        var student = payload(1);
+        student.remove("thumbnail");
+        student.remove("tagIds");
+        var studentPath = ActivityImportAuth.STUDENT_PATH;
+        assertThat(postTo(student, SECRET, Instant.now().getEpochSecond(), studentPath, studentPath).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(imports.count()).isEqualTo(2);
+
+        jdbc.update("update users set status = 'SUSPENDED' where user_id = ?", authorId);
+        assertThat(post(payload(2)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
     @Test void simultaneousRetriesCreateExactlyOneActivity() throws Exception {
         try (var pool = Executors.newFixedThreadPool(2)) {
             var first = pool.submit(() -> post(payload(1)));
