@@ -364,17 +364,37 @@ class ActivityImportIntegrationTest {
         assertThat(activities.findById(id).orElseThrow().getApplyEndDate()).isEqualTo(LocalDate.of(2030, 10, 30));
     }
 
-    @Test void resolvesConfiguredCamnectUsernameAndNeverPromotesANormalUser() throws Exception {
-        var configured = users.save(Users.builder().username("camnect").name("camnect")
-                .passwordHash("not-a-login-credential").role(UserRole.USER).status(UserStatus.ACTIVE).build());
+    @Test void activeCamnectCanAuthorSignedImportsWithoutAdminPermissions() throws Exception {
+        jdbc.update("update users set role = 'USER' where user_id = ?", authorId);
+        assertThat(post(payload(1)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(imports.count()).isZero();
+
+        jdbc.update("update users set username = 'camnect' where user_id = ?", authorId);
         when(properties.authorUserId()).thenReturn(null);
         when(properties.authorUsername()).thenReturn("camnect");
-        assertThat(post(payload(1)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(users.findById(configured.getUserId()).orElseThrow().getRole()).isEqualTo(UserRole.USER);
-        users.deleteById(configured.getUserId());
-        users.save(Users.builder().username("camnect").name("camnect").passwordHash("not-a-login-credential")
-                .role(UserRole.ADMIN).status(UserStatus.ACTIVE).build());
-        assertThat(post(payload(1)).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(post(payload(1), "wrong-secret-key", Instant.now().getEpochSecond()).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(readAsUser("/api/admin/verification/documents").getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+
+        var response = post(payload(1));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        long id = response.getBody().at("/data/activityId").asLong();
+        assertThat(service.getActivityDetail(authorId, id, true).author().userId()).isEqualTo(authorId);
+
+        var student = payload(1);
+        student.remove("thumbnail");
+        student.remove("tagIds");
+        var studentPath = ActivityImportAuth.STUDENT_PATH;
+        assertThat(postTo(student, SECRET, Instant.now().getEpochSecond(), studentPath, studentPath).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(imports.count()).isEqualTo(2);
+        assertThat(importService.expireImported("KONKUK_JOB_4084#1210911", Instant.parse("2031-01-01T00:00:00Z")))
+                .isTrue();
+        assertThat(users.findById(authorId).orElseThrow().getRole()).isEqualTo(UserRole.USER);
+
+        jdbc.update("update users set status = 'SUSPENDED' where user_id = ?", authorId);
+        assertThat(post(payload(2)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     @Test
