@@ -121,9 +121,22 @@ jobs:
               DC="docker compose"
             fi
             echo "${{ secrets.DOCKER_PASSWORD }}" | sudo docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
-            sudo env CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" $DC -f docker-compose.prod.yml pull
+            sudo env CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" $DC -f docker-compose.prod.yml pull app tag-reader
+            # The OCR image is provisioned privately on EC2, independently of the public build.
+            profiles=""
+            if sudo docker image inspect camnect/community-tag-image:sp25-r1 >/dev/null 2>&1; then
+              profiles=image-suggestions
+            fi
             worker_sha=$(sha256sum tag-suggestions/worker.py | cut -d' ' -f1)
-            sudo env CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" CAMNECT_TAG_WORKER_SHA="$worker_sha" $DC -f docker-compose.prod.yml up -d --remove-orphans
+            sudo env COMPOSE_PROFILES="$profiles" CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" CAMNECT_TAG_WORKER_SHA="$worker_sha" $DC -f docker-compose.prod.yml up -d --remove-orphans
+            if [ -n "$profiles" ]; then
+              image_reader=$(sudo env COMPOSE_PROFILES="$profiles" CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" $DC -f docker-compose.prod.yml ps -q tag-image-reader)
+              for attempt in $(seq 1 15); do
+                if sudo docker exec "$image_reader" python -Ic "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/ready',timeout=3).close()"; then break; fi
+                if [ "$attempt" = 15 ]; then exit 1; fi
+                sleep 2
+              done
+            fi
             reader=$(sudo env CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" $DC -f docker-compose.prod.yml ps -q tag-reader)
             for attempt in $(seq 1 15); do
               if sudo docker exec "$reader" python -Ic "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/ready',timeout=2).close()"; then break; fi
