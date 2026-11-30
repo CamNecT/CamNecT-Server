@@ -4,6 +4,7 @@ import CamNecT.server.domain.auth.dto.login.LoginRequest;
 import CamNecT.server.domain.users.model.UserProfile;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.domain.report.service.UserReportPenaltyService;
@@ -37,6 +38,7 @@ class LoginServiceSessionFailureTest {
     @Mock JwtUtil jwtUtil;
     @Mock JwtFacade jwtFacade;
     @Mock TokenSessionService tokenSessionService;
+    @Mock UserActivityService userActivity;
     @InjectMocks LoginService loginService;
 
     @Test

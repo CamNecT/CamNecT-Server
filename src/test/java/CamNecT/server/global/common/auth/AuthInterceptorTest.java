@@ -3,6 +3,7 @@ package CamNecT.server.global.common.auth;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.ErrorCode;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
@@ -26,8 +27,9 @@ class AuthInterceptorTest {
     private final JwtUtil jwtUtil = mock(JwtUtil.class);
     private final AccountAccessGuard accountAccessGuard = mock(AccountAccessGuard.class);
     private final TokenSessionService tokenSessionService = mock(TokenSessionService.class);
+    private final UserActivityService userActivity = mock(UserActivityService.class);
     private final AuthInterceptor interceptor = new AuthInterceptor(
-            jwtUtil, accountAccessGuard, tokenSessionService, new VerificationTokenGuard(jwtUtil));
+            jwtUtil, accountAccessGuard, tokenSessionService, new VerificationTokenGuard(jwtUtil), userActivity);
 
     @Test
     void verificationTokenCarriesTheIssuingPasswordFingerprint() {
@@ -56,6 +58,7 @@ class AuthInterceptorTest {
 
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
         verify(tokenSessionService).requireActiveAccess(1L, "token");
+        verify(userActivity).record(user);
     }
 
     @Test
