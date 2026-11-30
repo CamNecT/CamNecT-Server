@@ -32,6 +32,10 @@ public interface ActivityCommentRepository extends JpaRepository<ActivityComment
         """)
     List<CommentCount> countPublishedByActivityIds(@Param("activityIds") Collection<Long> activityIds);
 
+    default long publishedCount(Long activityId) {
+        return publishedCounts(List.of(activityId)).getOrDefault(activityId, 0L);
+    }
+
     default Map<Long, Long> publishedCounts(Collection<Long> activityIds) {
         if (activityIds.isEmpty()) return Map.of();
         return countPublishedByActivityIds(activityIds).stream()

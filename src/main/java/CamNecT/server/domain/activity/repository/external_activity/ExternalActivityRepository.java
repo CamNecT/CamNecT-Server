@@ -15,7 +15,7 @@ import java.util.Optional;
 public interface ExternalActivityRepository extends JpaRepository<ExternalActivity, Long>, ExternalActivityRepositoryCustom {
 
     @Modifying
-    @Query(value = "UPDATE external_activities SET view_count = view_count + 1 WHERE activity_id = :id", nativeQuery = true)
+    @Query(value = "UPDATE external_activities SET view_count = view_count + 1 WHERE activity_id = :id AND moderation_hidden = false", nativeQuery = true)
     int incrementViews(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_READ)

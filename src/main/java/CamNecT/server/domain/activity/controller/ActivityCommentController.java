@@ -47,7 +47,7 @@ public class ActivityCommentController {
         return ApiResponse.success(service.create(userId, activityId, request));
     }
 
-    @Operation(summary = "댓글 목록 조회", description = "루트 댓글 기준 커서 페이지와 루트별 최대 20개 대댓글을 평면 목록으로 반환합니다. replyPages의 nextCursorId로 대댓글을 이어서 조회합니다.")
+    @Operation(summary = "댓글 목록 조회", description = "루트 댓글 기준 커서 페이지와 루트별 최대 20개 대댓글을 평면 목록으로 반환합니다. replyPages의 nextCursorId로 대댓글을 이어서 조회합니다. totalCommentCount는 모든 페이지의 게시 상태 댓글과 대댓글을 합한 수입니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 ID·커서·size 검증 실패 / 43040 유효하지 않은 커서", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

@@ -21,7 +21,7 @@ import CamNecT.server.global.storage.dto.response.PresignUploadBatchResponse;
 import CamNecT.server.global.storage.dto.response.PresignUploadResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -98,7 +98,7 @@ public class ActivityController {
         return ApiResponse.success("수정이 완료되었습니다.");
     }
 
-    @Operation(summary = "대외활동 상세 조회", description = "특정 대외활동의 상세 정보를 조회합니다.")
+    @Operation(summary = "대외활동 상세 조회", description = "상세 데이터를 조회합니다. 실제 열람은 별도 조회수 API로 집계합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 경로·쿼리 자료형 또는 요청값 검증 실패", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -108,10 +108,20 @@ public class ActivityController {
     @GetMapping("/{activityId}")
     public ApiResponse<ActivityDetailResponse> getActivityDetail(
             @UserId Long userId,
-            @PathVariable Long activityId,
-            HttpServletRequest request
+            @PathVariable Long activityId
     ) {
-        return ApiResponse.success(activityService.getActivityDetail(userId, activityId, "GET".equals(request.getMethod())));
+        return ApiResponse.success(activityService.getActivityDetail(userId, activityId));
+    }
+
+    @Operation(summary = "대외활동 조회수 증가", description = "로그인한 사용자가 상세 화면을 열 때 한 번 호출합니다.")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "조회수 집계 완료"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "46402 활동을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @PostMapping("/{activityId}/views")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void recordView(@PathVariable Long activityId) {
+        activityService.recordView(activityId);
     }
 
     @Operation(summary = "대외활동 삭제", description = "특정 대외활동을 삭제합니다.")

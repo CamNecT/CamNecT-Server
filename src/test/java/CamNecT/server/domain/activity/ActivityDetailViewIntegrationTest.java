@@ -160,7 +160,7 @@ class ActivityDetailViewIntegrationTest {
     }
 
     @Test
-    void onlySuccessfulDetailGetCountsForActivityAndRecruitment() throws Exception {
+    void activityCountsExplicitViewsAndRecruitmentCountsDetailGets() throws Exception {
         Users author = Users.builder().username(UUID.randomUUID().toString()).name("회원")
                 .role(UserRole.USER).status(UserStatus.ACTIVE).passwordHash("unused").build();
         em.persist(author);
@@ -195,6 +195,12 @@ class ActivityDetailViewIntegrationTest {
                 mvc.perform(head(path).header("Authorization", "Bearer " + access)).andExpect(status().isOk());
             }
             mvc.perform(get(activityPath).header("Authorization", "Bearer " + access)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.activity.viewCount").value(0));
+            mvc.perform(post(activityPath + "/views")).andExpect(status().isUnauthorized());
+            mvc.perform(post(activityPath + "/views").header("Authorization", "Bearer " + access))
+                    .andExpect(status().isNoContent());
+            em.clear();
+            mvc.perform(get(activityPath).header("Authorization", "Bearer " + access)).andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.activity.viewCount").value(1))
                     .andExpect(jsonPath("$.data.recruitmentList[0].viewCount").value(0));
             mvc.perform(get(recruitmentPath).header("Authorization", "Bearer " + access)).andExpect(status().isOk())
@@ -207,6 +213,10 @@ class ActivityDetailViewIntegrationTest {
             em.clear();
             assertThat(em.find(ExternalActivity.class, activity.getActivityId()).getViewCount()).isOne();
             assertThat(em.find(TeamRecruitment.class, recruitment.getRecruitId()).getViewCount()).isOne();
+            em.find(ExternalActivity.class, activity.getActivityId()).hideForModeration();
+            em.flush();
+            mvc.perform(post(activityPath + "/views").header("Authorization", "Bearer " + access))
+                    .andExpect(status().isNotFound());
         } finally {
             sessions.revokeSession(author.getUserId(), sessionId);
         }
