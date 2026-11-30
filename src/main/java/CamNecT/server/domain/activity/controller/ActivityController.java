@@ -115,7 +115,7 @@ public class ActivityController {
 
     @Operation(summary = "대외활동 조회수 증가", description = "로그인한 사용자가 상세 화면을 열 때 한 번 호출합니다.")
     @ApiResponses({
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "조회수 집계 완료"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "조회수 집계 완료", content = @Content),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "46402 활동을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     @PostMapping("/{activityId}/views")
