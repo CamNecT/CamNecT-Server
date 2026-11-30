@@ -29,6 +29,8 @@ import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.common.response.errorcode.bydomains.CoffeeChatErrorCode;
 import CamNecT.server.global.notification.event.SimpleNotifiableEvent;
 import CamNecT.server.global.notification.model.NotificationType;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -44,6 +46,9 @@ import java.util.Optional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class RecruitmentService {
+    @PersistenceContext
+    private EntityManager entityManager;
+
 
     private final TeamRecruitmentRepository recruitmentRepository;
     private final ExternalActivityRepository activityRepository;
@@ -105,6 +110,7 @@ public class RecruitmentService {
 
         if (countView) {
             recruitmentRepository.incrementViews(recruitmentId);
+            entityManager.refresh(recruitment);
         }
         return new RecruitmentDetailResponse(
                 author,
@@ -309,14 +315,29 @@ public class RecruitmentService {
 
     @Transactional
     public void deleteRecruitmentForModeration(Long adminId, Long recruitId) {
-        TeamRecruitment recruitment = recruitmentRepository.findByIdForUpdate(recruitId)
-                .orElseThrow(() -> new CustomException(ActivityErrorCode.RECRUITMENT_NOT_FOUND));
-
         if (!userRepository.existsByUserIdAndRole(adminId, UserRole.ADMIN)) {
             throw new CustomException(ActivityErrorCode.NOT_AUTHOR);
         }
 
-        deleteLockedRecruitment(recruitment);
+        recruitmentRepository.findByIdForUpdate(recruitId)
+                .ifPresent(recruitment -> hideLockedRecruitments(List.of(recruitment)));
+    }
+
+    // The caller holds the parent activity lock, also taken when a recruitment is created.
+    @Transactional
+    void hideForModeratedActivity(Long activityId) {
+        hideLockedRecruitments(recruitmentRepository.findAllForModeration(activityId));
+    }
+
+    private void hideLockedRecruitments(List<TeamRecruitment> recruitments) {
+        if (recruitments.isEmpty()) return;
+        List<Long> ids = recruitments.stream().map(TeamRecruitment::getRecruitId).toList();
+        List<ChatRequest> waiting = chatRequestRepository.findWaitingTeamRequestsForUpdate(ids);
+        if (!waiting.isEmpty()) {
+            teamApplicationRepository.rejectApplicationsForRequests(waiting.stream().map(ChatRequest::getId).toList());
+            waiting.forEach(ChatRequest::reject);
+        }
+        recruitments.forEach(TeamRecruitment::hideForModeration);
     }
 
     private void deleteLockedRecruitment(TeamRecruitment recruitment) {

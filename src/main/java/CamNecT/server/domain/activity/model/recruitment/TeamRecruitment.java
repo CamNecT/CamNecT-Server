@@ -4,8 +4,8 @@ import CamNecT.server.domain.activity.dto.TeamRecruitmentDto;
 import CamNecT.server.domain.activity.dto.request.RecruitmentRequest;
 import CamNecT.server.domain.activity.model.enums.RecruitStatus;
 import jakarta.persistence.*;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.SQLRestriction;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -15,15 +15,23 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "team_recruitments")
+@SQLRestriction("moderation_hidden = false")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor @Builder
 public class TeamRecruitment {
 
+    @ColumnDefault("false")
+    @Column(name = "moderation_hidden", nullable = false)
+    private boolean moderationHidden;
+
+    public void hideForModeration() {
+        moderationHidden = true;
+    }
+
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long recruitId;
 
-    @JsonIgnore
     @ColumnDefault("0")
     @Column(name = "view_count", nullable = false, insertable = false, updatable = false)
     private long viewCount;
@@ -84,6 +92,10 @@ public class TeamRecruitment {
         this.recruitDeadline = request.recruitDeadline();
     }
 
+    public long getCommentCount() {
+        return 0L;
+    }
+
     public TeamRecruitmentDto toDto(String activityTitle, String userName) {
         return new TeamRecruitmentDto(
                 this.recruitId,
@@ -95,6 +107,8 @@ public class TeamRecruitment {
                 this.recruitDeadline,
                 this.recruitCount,
                 this.bookmarkCount,
+                this.viewCount,
+                getCommentCount(),
                 this.createdAt,
                 this.updatedAt
         );

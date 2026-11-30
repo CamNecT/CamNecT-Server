@@ -104,12 +104,6 @@ aws lambda invoke --function-name <FunctionName> --payload '{}' \
 - 인증·서버 장애·요청 제한·게시 시간 예산 소진은 전체 실행을 중단한다. 잘못된 응답 형식·ID·버전 또는 STALE 응답을 전달 성공으로 기록하지 않는다. STALE은 원문 상태 복구가 필요하다.
 - 실행 요약의 `deferred`, `articleErrors`, `publicationErrors`도 확인한다. 성공 실행만 확인하면 대기 중인 글의 문제를 놓칠 수 있다.
 
-### 2026-11-01 사고 복구 도구
-
-`python -m konkuk_job.repair --function-name <함수명> --expected-code-sha256 <배포 코드 해시>`는 기본 읽기 전용 미리보기다. `--apply`를 붙이면 검증된 원문 ID 1210375→활동 38, 1210911→활동 23만 복구한다. 계정·배포 해시·등록 대상·원문 해시·날짜 근거를 확인하고, 기존 S3/DynamoDB 버전 보관과 서명된 게시 API를 사용한다. 직접 SQL로 status만 바꾸면 관리자 수정으로 오인될 수 있으므로 이 절차를 사용한다.
-
-이미 적용된 복구도 재실행할 수 있으며, 게시 중 오류가 발생하면 신규 원문 버전은 미전달 상태로 보존된다. 관리자가 수정·삭제한 글은 강제 복구하지 않는다. 저장된 원문으로 복구하므로 실행 전 현재 원문과 사고 원인이 동일한지 확인한다.
-
 ## 학생공지 RSS (238)
 
 기존 취업팀 HTML 수집과 함께 6시간마다 처리한다. 학생공지는 [공식 피드](https://www.konkuk.ac.kr/bbs/konkuk/238/rssList.do?row=50) 50건에서 최근 30일 활동 제목을 선별하고 원문을 확인한다. 발견한 글은 게시일로부터 90일까지 재조회한다. 한 실행에 최대 8건을 순환하며, RSS에서 빠져도 삭제하거나 마감하지 않는다. 제목 필터가 있으므로 전수 등록이나 과거 전체 목록의 복원은 보장하지 않는다.
@@ -117,3 +111,9 @@ aws lambda invoke --function-name <FunctionName> --payload '{}' \
 학생공지는 제목·출처·원문 링크와 확인된 신청기한을 활동으로 게시한다. 본문·첨부·포스터는 재게시하지 않는다. RSS 게시일과 고정 종료일은 마감 근거가 아니다. 같은 신청 범위에 시작 연도가 명시되고 축약 종료일의 요일이 일치할 때만 같은 해로 인정한다. 날짜만 있으면 `applyEndAt=null`, 근거가 없으면 날짜도 null이다. 원문 근거는 아카이브에 남긴다. 외부 OCR·모델 API는 사용하지 않는다.
 
 로컬 확인: 게시용 환경 변수 없이 `PYTHONPATH=src python -m konkuk_job --board student --data-dir data/local`. 수신 경로는 `/api/internal/activity-imports/konkuk-student`로, 취업팀 서명을 재사용할 수 없다. 서버를 먼저 배포하고 기존 Lambda에 같은 버전의 수집기를 배포한다. `{"board":"student"}`로 호출해 `boards.student.publicationResults`와 활동 ID를 확인한다. 기본 이벤트는 두 게시판을 실행한다.
+
+### 수집 한도에 따른 이월
+
+취업팀 첨부는 파일당 최대 8,000,000바이트, 실행당 최대 64,000,000바이트를 읽는다. 한도가 부족하면 해당 공고의 일부만 게시하지 않고, 남은 처리 순서를 저장한다. 다음 실행은 최신 목록에서 여전히 조회 가능하고 재시도 시점이 된 이월 공고부터 처리한다. 표준 실행 보고서에는 `stopReason`(`MEDIA_BUDGET` 또는 `TIME_BUDGET`), `mediaBytes`, `processed`, `published`, `remaining`과 이월 시 `nextArticleId`·`pendingCount`를 기록한다. `processed`는 원문 저장까지 끝난 수다. 게시 직전 시간이 부족했던 공고도 이월 목록에 포함된다.
+
+한도를 정확히 채운 파일은 Content-Length로 전체 길이가 확인되면 저장한다. 길이 헤더 없이 파일당 상한을 채우면 `SIZE_UNVERIFIED`로 검수에 남긴다. 실행 잔여량만 부족했다면 새 회차에서 다시 확인한다. 실제 응답 거부, 목록 수집 실패, 개별 오류가 동반된 종료, 같은 공고가 새 예산에서도 첫 자리에서 반복 중단되는 경우에는 실패를 보고한다.

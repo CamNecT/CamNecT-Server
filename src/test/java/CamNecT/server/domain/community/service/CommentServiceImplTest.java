@@ -29,12 +29,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
-
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -44,6 +42,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class CommentServiceImplTest {
 
+    @Mock CommentPostingLimit commentPostingLimit;
     @Mock PostsRepository postsRepository;
     @Mock CommentsRepository commentsRepository;
     @Mock PostStatsRepository postStatsRepository;
@@ -264,11 +263,11 @@ class CommentServiceImplTest {
         when(commentsRepository.findRootPage(
                 eq(10L), eq(List.of(CommentStatus.PUBLISHED, CommentStatus.DELETED)), eq(40L), any(Pageable.class)
         )).thenReturn(List.of(first, second, extra));
-        when(commentsRepository.findByPost_IdAndParent_IdInAndStatusInOrderByParent_IdAscCreatedAtAsc(
+        when(commentsRepository.findRepliesInDisplayOrder(
                 eq(10L), eq(List.of(30L, 20L)), eq(List.of(CommentStatus.PUBLISHED, CommentStatus.DELETED))
         )).thenReturn(List.of());
         when(authorAssembler.buildAuthorMap(anyList())).thenReturn(Map.of());
-        when(commentLikesRepository.countByCommentIds(anyList())).thenReturn(List.of());
+        when(commentLikesRepository.countForRootPage(eq(10L), eq(List.of(30L, 20L)), anyList())).thenReturn(List.of());
 
         CommentListResponse response = service.list(2L, 10L, 40L, 2);
 

@@ -14,7 +14,6 @@ import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivityAttachment;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivityBookmark;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivityTag;
-import CamNecT.server.domain.activity.model.recruitment.TeamRecruitment;
 import CamNecT.server.domain.activity.repository.comment.ActivityCommentRepository;
 import CamNecT.server.domain.activity.repository.comment.ActivityCommentLikeRepository;
 import CamNecT.server.domain.activity.repository.external_activity.ExternalActivityAttachmentRepository;
@@ -41,6 +40,8 @@ import CamNecT.server.global.storage.service.PresignEngine;
 import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import CamNecT.server.global.tag.model.Tag;
 import CamNecT.server.global.tag.repository.TagRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
@@ -59,6 +60,9 @@ import static CamNecT.server.domain.activity.service.ActivityAttachmentService.T
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class ActivityService {
+    @PersistenceContext
+    private EntityManager entityManager;
+
 
     private static final String DEFAULT_THUMB = "기본이미지";
 
@@ -70,6 +74,7 @@ public class ActivityService {
     private final ExternalActivityBookmarkRepository activityBookmarkRepository;
     private final TagRepository tagRepository;
     private final TeamRecruitmentRepository teamRecruitmentRepository;
+    private final RecruitmentService recruitmentService;
     private final UserRepository userRepository;
     private final AccountAccessGuard accountAccessGuard;
 
@@ -102,6 +107,8 @@ public class ActivityService {
                 thumbnailUrlOrNull(a.thumbnailUrl()),
                 a.tags(),
                 a.bookmarkCount(),
+                a.viewCount(),
+                a.commentCount(),
                 a.organizer(),
                 a.applyEndDate(),
                 a.status(),
@@ -190,6 +197,8 @@ public class ActivityService {
                 thumbnailUrlOrNull(saved.getThumbnailKey()),
                 null,
                 0L, // 새로 생성된 활동이므로 북마크 수는 0
+                saved.getViewCount(),
+                0L,
                 saved.getOrganizer(),
                 saved.getApplyEndDate(),
                 saved.getStatus(),
@@ -246,6 +255,8 @@ public class ActivityService {
                 saved.getContext(),
                 thumbnailUrlOrNull(saved.getThumbnailKey()),
                 null,
+                0L,
+                saved.getViewCount(),
                 0L,
                 saved.getOrganizer(),
                 saved.getApplyEndDate(),
@@ -491,19 +502,19 @@ public class ActivityService {
 
     @Transactional
     public void deleteForModeration(Long adminId, Long activityId) {
-        ExternalActivity activity = activityRepository.findByIdForUpdate(activityId)
-                .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
-
         if (!userRepository.existsByUserIdAndRole(adminId, UserRole.ADMIN)) {
             throw new CustomException(ActivityErrorCode.NOT_AUTHOR);
         }
 
-        deleteLockedActivity(activity);
+        activityRepository.findByIdForUpdate(activityId).ifPresent(activity -> {
+            recruitmentService.hideForModeratedActivity(activityId);
+            activity.hideForModeration();
+        });
     }
 
     private void deleteLockedActivity(ExternalActivity activity) {
         Long activityId = activity.getActivityId();
-        if (teamRecruitmentRepository.existsByActivityId(activityId)) {
+        if (teamRecruitmentRepository.findAnyRecruitmentIdIncludingHidden(activityId).isPresent()) {
             throw new CustomException(ActivityErrorCode.ACTIVITY_HAS_RECRUITMENTS);
         }
 
@@ -530,14 +541,9 @@ public class ActivityService {
 
     @Transactional
     public ActivityDetailResponse getActivityDetail(Long userId, Long activityId, boolean countView) {
-        if (userId == null) throw new CustomException(ActivityErrorCode.USER_NOT_FOUND);
         // 1. 메인 활동 조회
         ExternalActivity activity = activityRepository.findById(activityId)
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
-
-        // 2. Activity → DTO 변환 + 썸네일 presign
-        ExternalActivityDto activityDto = ExternalActivityDto.from(activity)
-                .withThumbnailUrl(thumbnailUrlOrNull(activity.getThumbnailKey()));
 
         // 3. 첨부파일 조회 (카테고리 조건)
         List<ExternalActivityAttachmentDto> attachmentDtos = List.of();
@@ -547,7 +553,7 @@ public class ActivityService {
                 .map(Users::getUserId)
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.USER_NOT_FOUND));
 
-        AuthorDto author = authorAssembler.buildAuthorMap(List.of(authorId))
+        AuthorDto author = userId == null ? null : authorAssembler.buildAuthorMap(List.of(authorId))
                 .get(authorId);
 
         if (activity.getCategory() == ActivityCategory.CLUB || activity.getCategory() == ActivityCategory.STUDY) {
@@ -598,18 +604,10 @@ public class ActivityService {
         List<Long> tagIds = tags.stream().map(TagDto::id).toList();
 
         // 5. 팀원 공고 리스트 조회
-        List<TeamRecruitment> recruitmentList =
-                teamRecruitmentRepository.findAllByActivityId(activityId);
-
-        // 3. 스트림을 이용한 변환
-        List<TeamRecruitmentDto> recruitmentDtoList = recruitmentList.stream()
-                .map(recruitment -> {
-
-                    String userName = userRepository.findNameByUserId(recruitment.getUserId()).orElse("알 수 없는 사용자");
-
-                    return recruitment.toDto(activity.getTitle(), userName);
-                })
-                .toList();
+        List<TeamRecruitmentDto> recruitmentDtoList = userId == null ? List.of() :
+                teamRecruitmentRepository.findWithAuthorsByActivityId(activityId).stream()
+                        .map(row -> row.getRecruitment().toDto(activity.getTitle(), row.getAuthorName()))
+                        .toList();
 
         // 6. 본인 글 여부
         boolean isMine = activity.getUser() != null && Objects.equals(activity.getUser().getUserId(), userId);
@@ -619,17 +617,22 @@ public class ActivityService {
         Long bookmarkCount = activityBookmarkRepository.countByActivity_ActivityId(activityId);
 
         // 8. 북마크 여부 조회
-        boolean isBookmarked = activityBookmarkRepository.existsByUser_UserIdAndActivity_ActivityId(userId, activityId);
+        boolean isBookmarked = userId != null && activityBookmarkRepository.existsByUser_UserIdAndActivity_ActivityId(userId, activityId);
 
-        if (countView) {
+        if (countView && userId != null) {
             activityRepository.incrementViews(activityId);
+            entityManager.refresh(activity);
         }
+
+        ExternalActivityDto activityDto = ExternalActivityDto.from(activity, userId != null)
+                .withThumbnailUrl(thumbnailUrlOrNull(activity.getThumbnailKey()));
 
         // 9. Response 생성
         return new ActivityDetailResponse(
                 isMine,
                 author,
                 activityDto,
+                activityCommentRepository.publishedCounts(List.of(activityId)).getOrDefault(activityId, 0L),
                 attachmentDtos,
                 tagIds,
                 tags,
@@ -726,6 +729,7 @@ public class ActivityService {
         Map<Long, ExternalActivity> map = activityRepository.findAllById(topIds).stream()
                 .collect(Collectors.toMap(ExternalActivity::getActivityId, a -> a));
 
+        Map<Long, Long> commentCounts = activityCommentRepository.publishedCounts(topIds);
         List<HomeResponse.ContestSection.ContestCard> items = topIds.stream()
                 .map(id -> {
                     ExternalActivity a = map.get(id);
@@ -736,6 +740,8 @@ public class ActivityService {
                             a.getActivityId(),
                             a.getTitle(),
                             a.getOrganizer(),
+                            a.getViewCount(),
+                            commentCounts.getOrDefault(id, 0L),
                             thumbUrl
                     );
                 })

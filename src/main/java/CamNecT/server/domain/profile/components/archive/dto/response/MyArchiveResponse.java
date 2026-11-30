@@ -7,6 +7,7 @@ import CamNecT.server.domain.community.dto.response.PostSummaryResponse;
 import CamNecT.server.domain.community.model.enums.ContentAccessStatus;
 import CamNecT.server.domain.community.model.enums.PostAccessType;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -27,10 +28,12 @@ public record MyArchiveResponse(
 
     public enum Sort {RECOMMENDED, LATEST}
 
+    @Schema(name = "ArchiveItem", oneOf = {CommunityItem.class, ExternalActivityItem.class, RecruitmentItem.class})
     public sealed interface Item permits CommunityItem, ExternalActivityItem, RecruitmentItem {
     }
 
     // 커뮤니티 카드
+    @Schema(requiredProperties = "postId")
     public record CommunityItem(
             Long postId,
             String boardCode,
@@ -38,6 +41,7 @@ public record MyArchiveResponse(
             String preview,
             LocalDateTime createdAt,
             long likeCount,
+            long viewCount,
             long answerCount,
             long commentCount,
             long bookmarkCount,
@@ -57,6 +61,7 @@ public record MyArchiveResponse(
                     r.preview(),
                     r.createdAt(),
                     r.likeCount(),
+                    r.viewCount(),
                     r.answerCount(),
                     r.commentCount(),
                     r.bookmarkCount(),
@@ -71,6 +76,7 @@ public record MyArchiveResponse(
     }
 
     // 대외활동 카드
+    @Schema(requiredProperties = "activityId")
     public record ExternalActivityItem(
             Long activityId,
             String title,
@@ -78,6 +84,8 @@ public record MyArchiveResponse(
             String thumbnailUrl,
             List<String> tags,
             Long bookmarkCount,
+            long viewCount,
+            long commentCount,
             String organizer,
             LocalDate applyEndDate,
             ActivityStatus status,
@@ -87,6 +95,7 @@ public record MyArchiveResponse(
     }
 
     // 팀원모집 카드
+    @Schema(requiredProperties = "recruitId")
     public record RecruitmentItem(
             Long recruitId,
             String activityTitle,
@@ -97,6 +106,8 @@ public record MyArchiveResponse(
             LocalDate recruitDeadline,
             Integer recruitCount,
             long bookmarkCount,
+            long viewCount,
+            long commentCount,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) implements Item {

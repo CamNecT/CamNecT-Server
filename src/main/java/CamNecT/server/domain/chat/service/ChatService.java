@@ -1,6 +1,6 @@
 package CamNecT.server.domain.chat.service;
 
-
+import CamNecT.server.global.tag.model.TagIds;
 import CamNecT.server.domain.activity.model.recruitment.TeamRecruitment;
 import CamNecT.server.domain.activity.repository.recruitment.TeamRecruitmentRepository;
 import CamNecT.server.domain.alumni.dto.ProfileCardDto;
@@ -26,6 +26,7 @@ import CamNecT.server.domain.home.dto.HomeResponse;
 import CamNecT.server.domain.profile.dto.ProfileGlobalDto;
 import CamNecT.server.domain.users.model.UserProfile;
 import CamNecT.server.domain.users.model.UserStatus;
+import CamNecT.server.domain.report.service.UserReportPenaltyService;
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserRepository;
@@ -41,7 +42,6 @@ import CamNecT.server.global.notification.event.CoffeeChatAcceptedEvent;
 import CamNecT.server.global.notification.event.CoffeeChatRequestedEvent;
 import CamNecT.server.global.notification.event.NewChatMessageEvent;
 import CamNecT.server.global.notification.event.TeamRecruitAcceptedEvent;
-import CamNecT.server.global.point.model.PointEvent;
 import CamNecT.server.global.point.service.PointService;
 import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import CamNecT.server.global.tag.model.Tag;
@@ -56,10 +56,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
-
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.springframework.transaction.annotation.Isolation;
 
 @Slf4j
 @Service
@@ -72,8 +72,6 @@ public class ChatService {
 
     @Value("${app.point.reward.coffee-chat-accepted:500}")
     private int rewardCoffeeChatAccepted;
-    private static final long LEGACY_TAG_ID = 111L;
-    private static final long CANONICAL_TAG_ID = 53L;
 
     private final UserRepository userRepository;
     private final ChatRepository chatRepository;
@@ -90,12 +88,13 @@ public class ChatService {
     private final ChatPresenceService presenceService;
     private final PointService pointService;
     private final AccountAccessGuard accountAccessGuard;
+    private final UserReportPenaltyService penalties;
 
     /*
       1. 커피챗 요청 보내기
       Requester -> Receiver임.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Long sendCoffeeChatRequest(Long requesterId, Long receiverId, List<Long> tagIds, String content) {
         if (requesterId == null) {
             throw new CustomException(AuthErrorCode.INVALID_TOKEN);
@@ -138,13 +137,18 @@ public class ChatService {
             throw new CustomException(CoffeeChatErrorCode.CHATROOM_ALREADY_EXISTS);
         }
 
+        if (chatRequestRepository.existsByRequester_UserIdAndReceiver_UserIdAndTypeAndCreatedAtAfter(
+                requesterId, receiverId, ChatRequest.RequestType.COFFEE_CHAT, LocalDateTime.now().minusDays(1))) {
+            throw new CustomException(CoffeeChatErrorCode.REQUEST_COOLDOWN);
+        }
+
         boolean isOpen = userProfileRepository.existsByUserIdAndOpenToCoffeeChatTrue(receiverId);
         if (!isOpen) {
             throw new CustomException(CoffeeChatErrorCode.RECEIVER_COFFEECHAT_DISABLED);
         }
 
 
-        List<Long> normalizedTagIds = normalizeTagIds(tagIds);
+        List<Long> normalizedTagIds = TagIds.distinctCanonicalIds(tagIds);
 
         List<Tag> tags = tagRepository.findAllById(normalizedTagIds);
         if (tags.size() != normalizedTagIds.size()) {
@@ -403,6 +407,7 @@ public class ChatService {
         Map<Long, UserProfile> profileMap = userProfileRepository.findAllByUserIdInWithUser(opponentIds)
                 .stream()
                 .collect(Collectors.toMap(UserProfile::getUserId, p -> p));
+        Map<Long, String> majorNames = loadMajorNames(profileMap.values());
 
         // 안 읽은 개수 조회
         Map<Long, Long> unreadCounts = chatRepository.countUnreadMessagesByRooms(myRooms, userId)
@@ -430,9 +435,7 @@ public class ChatService {
                     if (opProfile != null) {
                         studentNo = (opProfile.getStudentNo() != null) ? opProfile.getStudentNo() : "미입력";
                         if (opProfile.getMajorId() != null) {
-                            majorName = majorRepository.findById(opProfile.getMajorId())
-                                    .map(Majors::getMajorNameKor)
-                                    .orElse("알 수 없는 전공");
+                            majorName = majorNames.getOrDefault(opProfile.getMajorId(), "알 수 없는 전공");
                         }
 
                     }
@@ -471,36 +474,16 @@ public class ChatService {
 
     private Long markAllAsReadAfterAccessCheck(Long roomId, Long readerId) {
 
-        List<Chat> unreadMessages = chatRepository.findUnreadMessages(roomId, readerId);
-
-        if (unreadMessages.isEmpty()) {
-            return null;
-        }
-
-        Long firstUnreadMessageId = unreadMessages.getFirst().getId();
-        unreadMessages.forEach(Chat::markAsRead);
-        chatRepository.saveAll(unreadMessages);
-
-        log.info("📚 읽음 처리 완료: {}건 저장됨.", unreadMessages.size());
-
-        Long lastMessageId = unreadMessages.getLast().getId();
-
-        ChatReadEvent chatReadEvent = ChatReadEvent.of(
-                roomId,
-                lastMessageId,
-                LocalDateTime.now().toString()
-                // typee ->  ReadEvent 내부에서 READ로 자동 설정됨
-        );
-
-        String lastContent = unreadMessages.getLast().getContent();
-        String lastTime = unreadMessages.getLast().getCreatedAt().toString();
+        // Entry points hold the reader's account lock. A later arrival must stay outside this receipt.
+        var boundary = chatRepository.findUnreadBoundary(roomId, readerId).orElse(null);
+        if (boundary == null) return null;
+        LocalDateTime at = LocalDateTime.now();
+        int changed = chatRepository.markUnreadRange(roomId, readerId, boundary.getFirstId(), boundary.getLastId(), at);
+        if (changed == 0) return null;
         eventPublisher.publishEvent(new ChatReadCommittedEvent(
-                chatReadEvent,
-                readerId,
-                lastContent,
-                lastTime
-        ));
-        return firstUnreadMessageId;
+                ChatReadEvent.of(roomId, boundary.getLastId(), at.toString()), readerId,
+                boundary.getContent(), boundary.getCreatedAt().toString()));
+        return boundary.getFirstId();
     }
 
     @Transactional
@@ -647,15 +630,7 @@ public class ChatService {
         Map<Long, UserProfile> profileMap = userProfileRepository.findAllByUserIdInWithUser(senderIds).stream()
                 .collect(Collectors.toMap(UserProfile::getUserId, profile -> profile));
 
-        List<Long> majorIds = profileMap.values().stream()
-                .map(UserProfile::getMajorId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        Map<Long, String> majorNameMap = majorIds.isEmpty()
-                ? Map.of()
-                : majorRepository.findAllById(majorIds).stream()
-                        .collect(Collectors.toMap(Majors::getMajorId, Majors::getMajorNameKor));
+        Map<Long, String> majorNameMap = loadMajorNames(profileMap.values());
 
         Map<Long, List<String>> tagMap = userTagMapRepository.findTagNamesWithUserIdByUserIdIn(senderIds).stream()
                 .collect(Collectors.groupingBy(
@@ -684,6 +659,12 @@ public class ChatService {
                 .toList();
 
         return new HomeResponse.RecruitmentSection(inbox.pendingCount(), previews);
+    }
+
+    private Map<Long, String> loadMajorNames(Collection<UserProfile> profiles) {
+        List<Long> ids = profiles.stream().map(UserProfile::getMajorId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return Collections.emptyMap();
+        return majorRepository.findAllById(ids).stream().collect(Collectors.toMap(Majors::getMajorId, Majors::getMajorNameKor));
     }
 
     private HomeRequestInbox getHomeRequestInbox(Long userId, ChatRequest.RequestType type, int limit) {
@@ -816,21 +797,11 @@ public class ChatService {
         if (request.getType() == ChatRequest.RequestType.COFFEE_CHAT) {
             pointService.earnCoffeeChatAccepted(targetUserId, opponentId, requestId, rewardCoffeeChatAccepted);
         } else {
-            // Team recruitment shares this endpoint; retain its existing reward contract.
-            pointService.earnPoint(opponentId, rewardCoffeeChatAccepted,
-                    PointEvent.coffeeChatAccepted(opponentId, requestId));
+            // The organizer accepts, but the applicant receives the reward.
+            var status = request.getRequester().getStatus();
+            if (penalties.blocksReward(opponentId, status)) return;
+            pointService.earnTeamRecruitAccepted(opponentId, targetUserId, requestId, rewardCoffeeChatAccepted);
         }
-    }
-
-    private List<Long> normalizeTagIds(List<Long> tagIds) {
-        if (tagIds == null || tagIds.isEmpty()) return List.of();
-
-        // 순서 유지가 필요 없으면 Set으로 가도 되는데, 혹시 프론트가 순서 의미를 두면 LinkedHashSet 권장
-        return tagIds.stream()
-                .filter(Objects::nonNull)
-                .map(id -> id == LEGACY_TAG_ID ? CANONICAL_TAG_ID : id)
-                .distinct()
-                .toList();
     }
 
     private Users requireAuthenticatedUser(Long userId) {

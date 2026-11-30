@@ -1,6 +1,7 @@
 package CamNecT.server.domain.activity.repository.external_activity;
 
 import CamNecT.server.domain.activity.dto.response.ActivityPreviewResponse;
+import CamNecT.server.domain.activity.repository.comment.ActivityCommentRepository;
 import CamNecT.server.domain.activity.model.enums.ActivityCategory;
 import CamNecT.server.domain.activity.model.enums.ActivityStatus;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
@@ -34,6 +35,7 @@ import static CamNecT.server.global.tag.model.QTag.tag;
 public class ExternalActivityRepositoryImpl implements ExternalActivityRepositoryCustom {
 
     private final JPAQueryFactory queryFactory;
+    private final ActivityCommentRepository comments;
 
     @Override
     public Slice<ActivityPreviewResponse> findActivitiesByCondition(
@@ -51,7 +53,7 @@ public class ExternalActivityRepositoryImpl implements ExternalActivityRepositor
                         titleContains(title),
                         hasAllTags(tagIds)
                 )
-                .orderBy(getOrderSpecifier(sortType, userId))
+                .orderBy(getOrderSpecifier(sortType, userId), externalActivity.activityId.desc())
                 .offset(pageable.getOffset())
                 .limit(pageSize + 1)
                 .fetch();
@@ -108,6 +110,7 @@ public class ExternalActivityRepositoryImpl implements ExternalActivityRepositor
                 ));
 
         // 7. 정렬 순서 유지하며 Response 생성
+        Map<Long, Long> commentCounts = comments.publishedCounts(activityIds);
         List<ActivityPreviewResponse> content = activityIds.stream()
                 .map(id -> {
                     ExternalActivity activity = activityMap.get(id);
@@ -125,6 +128,8 @@ public class ExternalActivityRepositoryImpl implements ExternalActivityRepositor
                             activity.getThumbnailKey(),
                             tags,
                             bookmarkCount,
+                            activity.getViewCount(),
+                            commentCounts.getOrDefault(activity.getActivityId(), 0L),
                             activity.getOrganizer(),
                             activity.getApplyEndDate(),
                             activity.getStatus(),
@@ -173,6 +178,7 @@ public class ExternalActivityRepositoryImpl implements ExternalActivityRepositor
 
         return switch (sortType.toUpperCase()) {
             case "RECOMMEND" -> {
+                if (userId == null) yield externalActivity.createdAt.desc();
                 NumberExpression<Long> matchCount = Expressions.asNumber(
                         JPAExpressions.select(userTagMap.count())
                                 .from(userTagMap)
