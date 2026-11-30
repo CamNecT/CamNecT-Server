@@ -29,6 +29,7 @@ public interface UserRepository extends JpaRepository<Users, Long> {
     int advanceLastActiveDate(@Param("userId") Long userId, @Param("today") LocalDate today);
 
     Optional<UserLastActiveDateResponse> findActivityByUserId(Long userId);
+    Optional<UserLastActiveDateResponse> findActivityByUserIdAndStatusNot(Long userId, UserStatus status);
 
     Optional<Users> findByUserId(Long userId);
     Optional<Users> findByEmail(String email);

@@ -74,6 +74,31 @@ class AdminUserActivityIntegrationTest {
     }
 
     @Test
+    void memberReadsAnotherMembersDateWithoutChangingIt() throws Exception {
+        var viewer = session(user(UserRole.USER));
+        var target = user(UserRole.USER);
+        String path = "/api/users/" + target.getUserId() + "/last-active-date";
+
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", viewer.bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.userId").value(target.getUserId()))
+                .andExpect(jsonPath("$.data.lastActiveDate").value(nullValue()));
+
+        var day = LocalDate.of(2025, 6, 3);
+        users.advanceLastActiveDate(target.getUserId(), day);
+        mvc.perform(get(path).header("Authorization", viewer.bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.lastActiveDate").value(day.toString()));
+        assertThat(users.findById(target.getUserId()).orElseThrow().getLastActiveDate()).isEqualTo(day);
+
+        target.withdrawAnonymize("탈퇴한 사용자", "deleted-" + target.getUserId(), null, UserStatus.WITHDRAWN);
+        users.saveAndFlush(target);
+        mvc.perform(get(path).header("Authorization", viewer.bearer()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value(44401));
+        mvc.perform(get("/api/users/9223372036854775807/last-active-date").header("Authorization", viewer.bearer()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value(44401));
+    }
+
+    @Test
     void conditionalWriteSurvivesRetriesAndAStaleAccountSave() {
         var stale = user(UserRole.USER);
         var id = stale.getUserId();
