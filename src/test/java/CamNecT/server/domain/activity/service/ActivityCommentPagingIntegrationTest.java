@@ -56,6 +56,7 @@ class ActivityCommentPagingIntegrationTest {
         var first = service.list(1L, activity.getActivityId(), null, 2);
         assertThat(first.hasNext()).isFalse();
         assertThat(first.items()).hasSize(23);
+        assertThat(first.totalCommentCount()).isEqualTo(67);
         assertThat(first.items().getFirst().commentId()).isEqualTo(root.getId());
         assertThat(first.items().subList(1, 21)).extracting(CommentItemResponse::commentId)
                 .containsExactlyElementsOf(expected.subList(0, 20));
@@ -73,6 +74,7 @@ class ActivityCommentPagingIntegrationTest {
         var rootPage = service.list(1L, activity.getActivityId(), null, 1);
         assertThat(rootPage.nextCursorId()).isEqualTo(root.getId());
         assertThat(rootPage.hasNext()).isTrue();
+        assertThat(rootPage.totalCommentCount()).isEqualTo(67);
         assertThat(service.list(1L, activity.getActivityId(), rootPage.nextCursorId(), 1).items())
                 .extracting(CommentItemResponse::commentId).containsExactly(olderRoot.getId(), olderReply.getId());
 

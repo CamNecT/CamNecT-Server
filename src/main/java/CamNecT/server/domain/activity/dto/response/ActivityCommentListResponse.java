@@ -7,7 +7,8 @@ public record ActivityCommentListResponse(
         List<CommentItemResponse> items,
         Long nextCursorId,
         boolean hasNext,
-        List<ReplyPage> replyPages
+        List<ReplyPage> replyPages,
+        long totalCommentCount
 ) {
     public record ReplyPage(Long parentCommentId, Long nextCursorId, boolean hasNext) {}
 }
