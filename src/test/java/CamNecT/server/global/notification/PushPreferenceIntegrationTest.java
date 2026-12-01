@@ -1,6 +1,8 @@
 package CamNecT.server.global.notification;
 
 import CamNecT.server.domain.users.model.*;
+import CamNecT.server.domain.auth.dto.signup.VerifySignupEmailRequest;
+import CamNecT.server.domain.auth.service.SignupService;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.global.jwt.service.TokenSessionService;
 import CamNecT.server.global.jwt.util.JwtUtil;
@@ -32,6 +34,7 @@ class PushPreferenceIntegrationTest {
     @Autowired TokenSessionService sessions;
     @Autowired JwtUtil jwt;
     @Autowired PushDeviceService devices;
+    @Autowired SignupService signup;
 
     record Account(long id, String authorization) {}
 
@@ -39,6 +42,11 @@ class PushPreferenceIntegrationTest {
         String sid = UUID.randomUUID().toString();
         long id = users.save(Users.builder().username(sid).email(sid + "@example.invalid")
                 .name("push test").passwordHash("fixture").status(UserStatus.ACTIVE).build()).getUserId();
+        return session(id);
+    }
+
+    private Account session(long id) {
+        String sid = UUID.randomUUID().toString();
         String token = jwt.generateAccessToken(id, UserRole.USER, sid);
         sessions.create(id, token, jwt.generateRefreshToken(id, UserRole.USER, sid));
         return new Account(id, "Bearer " + token);
@@ -56,6 +64,22 @@ class PushPreferenceIntegrationTest {
         http.perform(post("/api/notifications/push/tokens").header("Authorization", user.authorization())
                         .contentType(MediaType.APPLICATION_JSON).content(request))
                 .andExpect(status().isOk());
+    }
+
+    @Test void newSignupStaysOffUntilExplicitOptIn() throws Exception {
+        String name = UUID.randomUUID().toString().substring(0, 12);
+        Users signedUp = signup.signupVerifiedUser(new VerifySignupEmailRequest(
+                name + "@example.invalid", "123456", name, "password123", "push test",
+                new VerifySignupEmailRequest.Agreements(true, true)));
+        signedUp.changeStatus(UserStatus.ACTIVE);
+        Account account = session(users.saveAndFlush(signedUp).getUserId());
+
+        http.perform(get(URL).header("Authorization", account.authorization()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.pushEnabled").value(false));
+        register(account, "web");
+        assertThat(devices.findEnabledTokens(account.id())).isEmpty();
+        update(account, "{\"pushEnabled\":true}").andExpect(status().isOk());
+        assertThat(devices.findEnabledTokens(account.id())).containsExactly(account.id() + "-web");
     }
 
     @Test void masterPreferenceSurvivesRegistrationAndAppliesOnlyToItsOwner() throws Exception {
