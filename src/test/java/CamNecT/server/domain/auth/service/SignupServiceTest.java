@@ -8,6 +8,7 @@ import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
+import CamNecT.server.global.notification.repository.PushOptOutRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -35,7 +36,8 @@ class SignupServiceTest {
                 userRepository,
                 userProfileRepository,
                 passwordEncoder,
-                passwordService
+                passwordService,
+                mock(PushOptOutRepository.class)
         );
     }
 

@@ -8,6 +8,8 @@ import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
+import CamNecT.server.global.notification.model.PushOptOut;
+import CamNecT.server.global.notification.repository.PushOptOutRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -22,6 +24,7 @@ public class SignupService {
     private final UserProfileRepository userProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordService passwordService;
+    private final PushOptOutRepository pushOptOutRepository;
 
     @Transactional
     public Users signupVerifiedUser(VerifySignupEmailRequest req) {
@@ -64,6 +67,7 @@ public class SignupService {
                 .build();
 
         userProfileRepository.save(emptyProfile);
+        pushOptOutRepository.save(new PushOptOut(savedUser.getUserId()));
 
         return savedUser;
     }
