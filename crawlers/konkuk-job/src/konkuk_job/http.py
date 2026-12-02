@@ -1,6 +1,7 @@
 import time
+from http.client import HTTPException, IncompleteRead
 from http.cookiejar import CookieJar
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPCookieProcessor, Request, build_opener
 from urllib.robotparser import RobotFileParser
@@ -25,6 +26,20 @@ class PayloadTooLarge(SourceError):
         super().__init__('Source response exceeds size limit')
         self.bytes_read = bytes_read
         self.size_unverified = size_unverified
+
+
+def read_media_body(response, limit):
+    # A single read(limit) can consume part of a chunk and raise before returning it.
+    data = bytearray()
+    try:
+        while len(data) < limit:
+            chunk = response.read1(min(65536, limit - len(data)))
+            if not chunk:
+                break
+            data.extend(chunk)
+    except (HTTPException, OSError) as exc:
+        raise IncompleteMedia(len(data)) from exc
+    return bytes(data)
 
 
 def source_url(url, host="job.konkuk.ac.kr"):
@@ -76,14 +91,20 @@ class HttpClient:
             try:
                 with self.opener.open(request, timeout=self.timeout) as response:
                     source_url(response.url, self.host)
-                    length = response.headers.get('Content-Length', '')
-                    if length.isdigit() and int(length) > limit:
+                    header = response.headers.get('Content-Length', '')
+                    try:
+                        length = int(header) if header.isascii() and header.isdecimal() else None
+                    except ValueError as exc:
+                        raise SourceError('Invalid source Content-Length') from exc
+                    if length is not None and length > limit:
                         raise PayloadTooLarge()
                     # Media shares a hard byte cap across the run, including rejected files.
-                    data = response.read(limit if media else limit + 1)
-                    if media and length.isdigit() and len(data) < int(length):
-                        raise IncompleteMedia(len(data))
-                    if media and len(data) == limit and not length.isdigit():
+                    data = read_media_body(response, limit) if media else response.read(limit + 1)
+                    if length is not None and len(data) < length:
+                        if media:
+                            raise IncompleteMedia(len(data))
+                        raise IncompleteRead(data, length - len(data))
+                    if media and len(data) == limit and length is None:
                         raise PayloadTooLarge(len(data), size_unverified=True)
                     if len(data) > limit:
                         raise PayloadTooLarge(len(data))
@@ -94,7 +115,7 @@ class HttpClient:
                 if exc.code < 500 or attempt == 2:
                     raise SourceError(f'Source HTTP error {exc.code}') from exc
                 last_error = exc
-            except (URLError, TimeoutError) as exc:
+            except (HTTPException, OSError) as exc:
                 if attempt == 2:
                     raise SourceError('Source connection failed after retries') from exc
                 last_error = exc

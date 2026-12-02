@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 from email.message import Message
+from http.client import HTTPResponse, IncompleteRead
 from unittest.mock import MagicMock, Mock, patch
 from urllib.error import HTTPError
 
@@ -118,6 +119,33 @@ class ResumeTests(unittest.TestCase):
             run(self.client, self.store)
         self.assertEqual(['2', '1'], self.store.get_pending())
 
+    def test_truncated_chunked_media_keeps_healthy_articles_and_counts_received_bytes(self):
+        socket = Mock()
+        socket.makefile.return_value = io.BytesIO(
+            b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nab')
+        response = HTTPResponse(socket)
+        response.begin()
+        response.url = LIST_URL
+        source = HttpClient(opener=Mock())
+        source.opener.open.return_value = response
+        valid_fetch = self.client.fetch
+
+        def fetch(url, **kwargs):
+            if url.endswith('/3.jpg'):
+                return source.fetch(url, **kwargs)
+            return valid_fetch(url, **kwargs)
+
+        with patch.object(self.client, 'fetch', side_effect=fetch):
+            with self.assertRaisesRegex(SourceError, 'Some articles failed'):
+                run(self.client, self.store)
+        source.opener.open.assert_called_once()
+        report = json.loads(next((self.store.root / 'runs').glob('*.json')).read_bytes())
+        self.assertEqual(8, report['mediaBytes'])
+        self.assertEqual('source', self.store.get_failure('3')['phase'])
+        self.assertIsNone(self.store.get('3'))
+        self.assertEqual(1, self.store.get('2')['version'])
+        self.assertEqual(['1'], self.store.get_pending())
+
     def test_publication_timeout_keeps_saved_revision_pending(self):
         publisher = Mock(url='https://api.example')
         publisher.publish.side_effect = RunBudgetReached('TIME_BUDGET')
@@ -165,6 +193,7 @@ class LimitTransportTests(unittest.TestCase):
         if length is not None:
             response.headers['Content-Length'] = str(length)
         response.read.side_effect = io.BytesIO(content).read
+        response.read1.side_effect = io.BytesIO(content).read1
         opener = Mock()
         opener.open.return_value = response
         return HttpClient(opener=opener), response
@@ -173,7 +202,7 @@ class LimitTransportTests(unittest.TestCase):
         client, response = self.media(b'123456')
         with self.assertRaises(PayloadTooLarge) as caught:
             client.fetch(LIST_URL, limit=4, media=True)
-        response.read.assert_called_once_with(4)
+        response.read1.assert_called_once_with(4)
         self.assertTrue(caught.exception.size_unverified)
         self.assertEqual(4, caught.exception.bytes_read)
         client, _ = self.media(b'1234', 4)
@@ -181,13 +210,36 @@ class LimitTransportTests(unittest.TestCase):
         client, response = self.media(b'123456', 6)
         with self.assertRaises(PayloadTooLarge):
             client.fetch(LIST_URL, limit=4, media=True)
-        response.read.assert_not_called()
+        response.read1.assert_not_called()
 
     def test_truncated_declared_body_is_not_archived(self):
         client, _ = self.media(b'12', 4)
         with self.assertRaises(IncompleteMedia) as caught:
             client.fetch(LIST_URL, limit=4, media=True)
         self.assertEqual(2, caught.exception.bytes_read)
+
+    def test_interrupted_media_does_not_retry_or_lose_read_bytes(self):
+        for error in (TimeoutError(), ConnectionResetError()):
+            with self.subTest(error=type(error).__name__):
+                client, response = self.media(b'', 4)
+                response.read1.side_effect = [b'12', error]
+                with self.assertRaises(IncompleteMedia) as caught:
+                    client.fetch(LIST_URL, limit=4, media=True)
+                self.assertEqual(2, caught.exception.bytes_read)
+                client.opener.open.assert_called_once()
+
+    def test_interrupted_html_and_premature_eof_use_bounded_source_retries(self):
+        for failure in (IncompleteRead(b'12'), ConnectionResetError(), b'12'):
+            with self.subTest(failure=type(failure).__name__):
+                client, response = self.media(b'', 4)
+                if isinstance(failure, bytes):
+                    response.read.side_effect = None
+                    response.read.return_value = failure
+                else:
+                    response.read.side_effect = failure
+                with patch('konkuk_job.http.time.sleep'), self.assertRaises(SourceError):
+                    client.fetch(LIST_URL)
+                self.assertEqual(3, client.opener.open.call_count)
 
     def test_request_deadline_does_not_hide_http_failure(self):
         client = HttpClient(opener=Mock())

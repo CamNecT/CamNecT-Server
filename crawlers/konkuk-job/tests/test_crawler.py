@@ -201,13 +201,14 @@ class TransportAndPaginationTests(unittest.TestCase):
         with self.assertRaises(SourceError):
             SourceRedirect().redirect_request(None, None, 302, '', {}, 'https://example.com/')
 
-    def test_429_stops_without_retries(self):
-        opener = Mock()
-        opener.open.side_effect = HTTPError(LIST_URL, 429, 'Rate limited', {}, None)
-        with patch('konkuk_job.http.time.sleep'):
-            with self.assertRaises(SourceBlocked):
-                HttpClient(opener=opener).fetch(LIST_URL)
-        self.assertEqual(1, opener.open.call_count)
+    def test_source_access_denial_stops_without_retries(self):
+        for code in (401, 403, 429):
+            with self.subTest(code=code):
+                opener = Mock()
+                opener.open.side_effect = HTTPError(LIST_URL, code, 'Access denied', {}, None)
+                with patch('konkuk_job.http.time.sleep'), self.assertRaises(SourceBlocked):
+                    HttpClient(opener=opener).fetch(LIST_URL)
+                opener.open.assert_called_once()
 
     def test_retry_transient_503_is_bounded(self):
         opener = Mock()
