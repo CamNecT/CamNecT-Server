@@ -25,6 +25,25 @@ class ReleaseTest(unittest.TestCase):
         with patch("urllib.request.urlopen", side_effect=error):
             exec(compile(release.OCR_TRANSPORT_CHECK, "ocr-probe", "exec"), {})
 
+    def test_bootstrap_without_previous_container(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            stage = Path("incoming/test")
+            Path(".env.prod").touch()
+            Path("reader").write_text("package")
+            for name in release.FILES:
+                source = stage / name
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text("release")
+            with (patch.object(release, "READER", "reader"),
+                  patch.object(release, "CHECKSUM", release.digest("reader")),
+                  patch.object(release, "configure_memory") as memory,
+                  patch.object(release, "run", return_value=""),
+                  patch.object(release, "compose"),
+                  patch.object(release, "ready")):
+                release.release(stage)
+            self.assertFalse(memory.call_args.args[2])
+            self.assertTrue(Path(".camnect-release.json").exists())
+
     def test_first_ocr_enable_requires_provisioned_digest(self):
         with self.assertRaisesRegex(ValueError, "full SHA-256"):
             release.configure_ocr({"CAMNECT_OCR_MODE": "enabled"}, {}, "", Path("."))

@@ -119,10 +119,10 @@ def app_memory_limit(peak, host_total, ocr_enabled, configured_mib):
     return str(limit)
 
 
-def configure_memory(env, previous):
+def configure_memory(env, previous, running):
     result = run("docker", "exec", "camnect-server", "sh", "-c",
                  "cat /sys/fs/cgroup/memory.peak 2>/dev/null || "
-                 "cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes 2>/dev/null || true", output=True).strip()
+                 "cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes 2>/dev/null || true", output=True).strip() if running else ""
     peak = int(result) if result.isdigit() else 0
     meminfo = Path("/proc/meminfo").read_text().splitlines()
     total = int(next(line.split()[1] for line in meminfo if line.startswith("MemTotal:"))) * 1024
@@ -147,28 +147,31 @@ def release(stage):
         if not (stage / name).is_file():
             raise RuntimeError("Incomplete release: " + name)
     env = os.environ.copy()
-    app = json.loads(run("docker", "inspect", "camnect-server", output=True))[0]
-    if not app["State"]["Running"]:
-        raise RuntimeError("Recovery requires a running previous app")
+    old_id = run("docker", "ps", "-aq", "--filter", "name=^/camnect-server$", output=True).strip()
+    app = json.loads(run("docker", "inspect", old_id, output=True))[0] if old_id else None
+    running = bool(app and app["State"]["Running"])
     previous = dict(env)
-    previous["CAMNECT_SERVER_IMAGE"] = "camnect-release-rollback:" + app["Image"].split(":")[-1]
-    run("docker", "image", "tag", app["Image"], previous["CAMNECT_SERVER_IMAGE"])
     last_file = Path(".camnect-release.json")
     if last_file.exists():
         previous.update(json.loads(last_file.read_text()))
-    else:
+    elif Path("tag-suggestions/worker.py").is_file():
         previous["CAMNECT_TAG_WORKER_SHA"] = digest("tag-suggestions/worker.py")
+    if app:
+        if not Path(COMPOSE).exists():
+            raise RuntimeError("Cannot restore the existing container without its Compose file")
+        previous["CAMNECT_SERVER_IMAGE"] = "camnect-release-rollback:" + app["Image"].split(":")[-1]
+        run("docker", "image", "tag", app["Image"], previous["CAMNECT_SERVER_IMAGE"])
     previous_image = compose(previous, "--profile", "image-suggestions", "ps", "-q",
-                             "tag-image-reader", output=True).strip()
+                             "tag-image-reader", output=True).strip() if Path(COMPOSE).exists() else ""
     if last_file.exists() and previous.get("COMPOSE_PROFILES") and not previous_image:
         raise RuntimeError("Previously enabled OCR worker is missing")
     previous["COMPOSE_PROFILES"] = "image-suggestions" if previous_image else ""
     configure_ocr(env, previous, previous_image, stage)
-    configure_memory(env, previous)
+    configure_memory(env, previous, running)
     env["CAMNECT_TAG_WORKER_SHA"] = digest(stage / "tag-suggestions/worker.py")
     base = "http://127.0.0.1:"
     health = base + "8082/actuator/health/readiness"
-    old_health = health if app["NetworkSettings"]["Ports"].get("8082/tcp") else base + "8080/api/activity?size=1"
+    old_health = health if app and app["NetworkSettings"]["Ports"].get("8082/tcp") else base + "8080/api/activity?size=1"
     snapshot = Path(tempfile.mkdtemp(prefix=".release-backup-", dir="."))
     for name in FILES:
         if Path(name).is_file():
@@ -191,16 +194,23 @@ def release(stage):
         install(manifest, last_file)
     except BaseException:
         print("Release failed. Restoring configuration from " + str(snapshot), file=sys.stderr)
+        if switched and not app:
+            compose(env, "stop", "app", "tag-reader")
+            if env["COMPOSE_PROFILES"] and not previous_image:
+                compose(env, "--profile", "image-suggestions", "stop", "tag-image-reader")
         for name in FILES:
             if (snapshot / name).exists():
                 install(snapshot / name, Path(name))
             else:
                 Path(name).unlink(missing_ok=True)
-        if switched:
+        if switched and app:
             compose(previous, "up", "-d", "--remove-orphans")
             if not previous_image and env["COMPOSE_PROFILES"]:
                 compose(env, "--profile", "image-suggestions", "stop", "tag-image-reader")
-            ready(previous, old_health)
+            if running:
+                ready(previous, old_health)
+            else:
+                compose(previous, "stop", "app")
         raise
     else:
         shutil.rmtree(snapshot)
