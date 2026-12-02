@@ -6,6 +6,7 @@ import CamNecT.server.domain.chat.dto.room.ChatRoomListResponseDto;
 import CamNecT.server.domain.chat.dto.room.ChatRoomWithDetailDto;
 import CamNecT.server.domain.chat.dto.room.ChatRoomPage;
 import CamNecT.server.domain.chat.model.ChatRequest;
+import CamNecT.server.domain.chat.dto.message.ChatMessagePage;
 import CamNecT.server.domain.chat.repository.ChatRequestRepository;
 import CamNecT.server.domain.chat.service.ChatService;
 import CamNecT.server.domain.chat.service.ChatRoomEntryService;
@@ -95,6 +96,14 @@ public class ChatRoomController {
         ChatRoomWithDetailDto response = roomEntryService.getRoomWithDetails(roomId, userId, sessionId);
 
         return ApiResponse.success(response);
+    }
+
+    @Operation(summary = "메시지 이력 페이지 조회", description = "기본은 최근 메시지입니다. beforeId 이전 또는 fromId 이상을 요청할 수 있습니다. 결과는 시간순이고 hasMore는 요청 방향 기준입니다. 이력 조회는 읽음 상태를 변경하지 않습니다.")
+    @GetMapping("/room/{roomId}/messages")
+    public ApiResponse<ChatMessagePage> messages(@UserId Long userId, @PathVariable @Positive Long roomId,
+            @RequestParam(required = false) @Positive Long beforeId, @RequestParam(required = false) @Positive Long fromId,
+            @RequestParam(defaultValue = "50") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int limit) {
+        return ApiResponse.success(chatService.getMessagePage(roomId, userId, beforeId, fromId, limit));
     }
 
     @Operation(summary = "채팅방 종료", description = "해당 채팅방을 종료합니다.")

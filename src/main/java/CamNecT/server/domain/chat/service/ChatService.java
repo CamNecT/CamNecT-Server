@@ -8,6 +8,7 @@ import CamNecT.server.domain.chat.dto.message.ChatMessageAckResponseDto;
 import CamNecT.server.domain.chat.dto.message.ChatMessageResponseDto;
 import CamNecT.server.domain.chat.dto.message.ChatMessageSendRequestDto;
 import CamNecT.server.domain.chat.dto.message.ChatReadEvent;
+import CamNecT.server.domain.chat.dto.message.ChatMessagePage;
 import CamNecT.server.domain.chat.event.ChatMessageCommittedEvent;
 import CamNecT.server.domain.chat.event.ChatReadCommittedEvent;
 import CamNecT.server.domain.chat.event.ChatRoomClosedCommittedEvent;
@@ -340,6 +341,25 @@ public class ChatService {
         return loadHistory(roomId);
     }
 
+
+    @Transactional(readOnly = true)
+    public ChatMessagePage getMessagePage(Long roomId, Long userId, Long beforeId, Long fromId, int limit) {
+        if ((beforeId != null && fromId != null) || limit < 1 || limit > 100) {
+            throw new CustomException(ErrorCode.BAD_REQUEST);
+        }
+        requireAuthenticatedUser(userId);
+        if (!chatRoomRepository.existsAccessibleByUserId(roomId, userId)) {
+            throw new CustomException(CoffeeChatErrorCode.CHATROOM_NOT_FOUND);
+        }
+
+        var pageable = PageRequest.of(0, limit + 1);
+        List<Chat> rows = fromId == null ? chatRepository.findBefore(roomId, beforeId, pageable)
+                : chatRepository.findFrom(roomId, fromId, pageable);
+        boolean hasMore = rows.size() > limit;
+        var items = (hasMore ? rows.subList(0, limit) : rows).stream().sorted(Comparator.comparing(Chat::getId))
+                .map(ChatMessageResponseDto::toDto).toList();
+        return new ChatMessagePage(items, hasMore);
+    }
 
     @Transactional
     public ChatRoomWithDetailDto getRoomWithDetails(Long roomId, Long userId) {

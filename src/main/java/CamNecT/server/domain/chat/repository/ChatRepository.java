@@ -22,6 +22,20 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
             "ORDER BY c.id DESC")
     List<Chat> findTop1000ByRoomId(@Param("roomId") Long roomId, Pageable pageable);
 
+    @Query("""
+            select c from Chat c join fetch c.sender join fetch c.receiver
+            where c.room.id = :roomId and (:beforeId is null or c.id < :beforeId) order by c.id desc
+            """)
+    List<Chat> findBefore(@Param("roomId") Long roomId, @Param("beforeId") Long beforeId, Pageable pageable);
+
+    @Query("""
+            select c from Chat c join fetch c.sender join fetch c.receiver
+            where c.room.id = :roomId and c.id >= :fromId order by c.id
+            """)
+    List<Chat> findFrom(@Param("roomId") Long roomId, @Param("fromId") Long fromId, Pageable pageable);
+
+    boolean existsByRoom_IdAndId(Long roomId, Long id);
+
     interface UnreadBoundary {
         long getFirstId();
         long getLastId();
