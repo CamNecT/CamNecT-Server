@@ -81,7 +81,9 @@ public class LoginService {
         }
 
         if (user.getRole() == UserRole.ADMIN) {
-            return issueTokenLoginResponse(user, LoginNextStep.ADMIN_DASHBOARD);
+            LoginResponse response = issueTokenLoginResponse(user, LoginNextStep.ADMIN_DASHBOARD);
+            user.markAccess(java.time.LocalDateTime.now());
+            return response;
         }
 
         DocumentVerificationSubmission latest = submissionRepo
@@ -92,6 +94,7 @@ public class LoginService {
         if (user.getStatus() == UserStatus.ADMIN_PENDING) {
             String verification = jwtUtil.generateVerificationToken(
                     user.getUserId(), user.getRole(), user.getPasswordHash());
+            user.markAccess(java.time.LocalDateTime.now());
             return new LoginResponse(
                     "Bearer",
                     verification,
@@ -113,6 +116,7 @@ public class LoginService {
                     () -> new CustomException(UserErrorCode.USER_PROFILE_NOT_FOUND)
             ).markVerificationCompleteNotified();
         }
+        user.markAccess(java.time.LocalDateTime.now());
         return response;
     }
 

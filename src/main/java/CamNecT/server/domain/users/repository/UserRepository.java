@@ -8,6 +8,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import java.time.LocalDateTime;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -29,6 +31,10 @@ public interface UserRepository extends JpaRepository<Users, Long> {
     boolean existsByUsername(String username);
     boolean existsByName(String name);
     boolean existsByUserIdAndRole(Long userId, UserRole role);
+
+    @Modifying
+    @Query("update Users u set u.lastAccessAt = :now where u.userId = :userId and (u.lastAccessAt is null or u.lastAccessAt < :cutoff)")
+    int updateLastAccess(@Param("userId") Long userId, @Param("now") LocalDateTime now, @Param("cutoff") LocalDateTime cutoff);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u.userId from Users u where u.userId = :userId")

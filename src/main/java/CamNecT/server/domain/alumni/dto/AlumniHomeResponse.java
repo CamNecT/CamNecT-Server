@@ -6,6 +6,7 @@ public record AlumniHomeResponse (
         Long userId,
         String name,
         ProfileCardDto profile,
-        List<String> tagList
+        List<String> tagList,
+        java.time.LocalDateTime lastAccessAt
 ) {
 }

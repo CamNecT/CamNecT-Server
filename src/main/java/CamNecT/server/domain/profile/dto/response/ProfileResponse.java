@@ -20,7 +20,8 @@ public record ProfileResponse(
         List<EducationResponse> educations,
         List<ExperienceResponse> experience,
         List<CertificateResponse> certificate,
-        List<ProfileTagDto> tags
+        List<ProfileTagDto> tags,
+        java.time.LocalDateTime lastAccessAt
 ) {
     public record ProfileBasicsDto(
             String bio,

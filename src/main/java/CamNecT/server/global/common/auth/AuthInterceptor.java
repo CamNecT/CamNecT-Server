@@ -1,6 +1,7 @@
 package CamNecT.server.global.common.auth;
 
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.service.LastAccessService;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.jwt.util.JwtUtil;
@@ -24,6 +25,7 @@ public class AuthInterceptor implements HandlerInterceptor {
     private final AccountAccessGuard accountAccessGuard;
     private final TokenSessionService tokenSessionService;
     private final VerificationTokenGuard verificationTokenGuard;
+    private final LastAccessService lastAccessService;
 
     @Override
     public boolean preHandle(
@@ -69,6 +71,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         } else {
             verificationTokenGuard.requireCurrent(token, user, request);
         }
+        lastAccessService.record(userId);
         request.setAttribute("userId", userId);
 
         request.setAttribute("role", jwtUtil.getRole(token).name());

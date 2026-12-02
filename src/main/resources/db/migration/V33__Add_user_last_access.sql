@@ -1,0 +1,1 @@
+ALTER TABLE Users ADD COLUMN last_access_at DATETIME(6) NULL;

@@ -26,8 +26,9 @@ class AuthInterceptorTest {
     private final JwtUtil jwtUtil = mock(JwtUtil.class);
     private final AccountAccessGuard accountAccessGuard = mock(AccountAccessGuard.class);
     private final TokenSessionService tokenSessionService = mock(TokenSessionService.class);
+    private final CamNecT.server.domain.users.service.LastAccessService lastAccessService = mock(CamNecT.server.domain.users.service.LastAccessService.class);
     private final AuthInterceptor interceptor = new AuthInterceptor(
-            jwtUtil, accountAccessGuard, tokenSessionService, new VerificationTokenGuard(jwtUtil));
+            jwtUtil, accountAccessGuard, tokenSessionService, new VerificationTokenGuard(jwtUtil), lastAccessService);
 
     @Test
     void verificationTokenCarriesTheIssuingPasswordFingerprint() {
@@ -56,6 +57,7 @@ class AuthInterceptorTest {
 
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
         verify(tokenSessionService).requireActiveAccess(1L, "token");
+        verify(lastAccessService).record(1L);
     }
 
     @Test
