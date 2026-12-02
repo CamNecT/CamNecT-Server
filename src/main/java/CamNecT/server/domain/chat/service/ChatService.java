@@ -153,7 +153,7 @@ public class ChatService {
 
         List<Long> normalizedTagIds = TagIds.distinctCanonicalIds(tagIds);
 
-        List<Tag> tags = tagRepository.findAllById(normalizedTagIds);
+        List<Tag> tags = tagRepository.findActiveWithActiveCategory(normalizedTagIds);
         if (tags.size() != normalizedTagIds.size()) {
             throw new CustomException(CoffeeChatErrorCode.TAG_NOT_FOUND);
         }
