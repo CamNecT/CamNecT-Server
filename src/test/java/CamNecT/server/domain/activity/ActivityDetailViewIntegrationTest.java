@@ -63,7 +63,10 @@ class ActivityDetailViewIntegrationTest {
     void expiredRecruitmentRejectsApplicationWithoutCreatingARequest() {
         Users owner = createUser(UserRole.USER);
         Users applicant = createUser(UserRole.USER);
-        var expired = TeamRecruitment.builder().userId(owner.getUserId()).title("모집").content("모집")
+        var activity = ExternalActivity.builder().user(owner).category(ActivityCategory.EXTERNAL).title("활동").build();
+        em.persist(activity);
+        var expired = TeamRecruitment.builder().activityId(activity.getActivityId())
+                .userId(owner.getUserId()).title("모집").content("모집")
                 .recruitDeadline(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).minusDays(1)).build();
         em.persist(expired);
         assertThatThrownBy(() -> recruitments.applyToTeam(applicant.getUserId(), expired.getRecruitId(),
