@@ -11,6 +11,7 @@ import CamNecT.server.global.storage.model.UploadRefType;
 import CamNecT.server.global.storage.model.UploadTicket;
 import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class PresignEngine {
 
@@ -40,6 +42,7 @@ public class PresignEngine {
     private final PresignProps presignProps;
     private final UploadTicketRepository ticketRepo;
     private final Clock clock;
+    private final StorageCommitLookup commitLookup;
 
     private static final String TEMP_ROOT = "temp";
 
@@ -222,7 +225,7 @@ public class PresignEngine {
             }
 
             // 3) 트랜잭션 결과에 따라 cleanup
-            registerTxCleanup(tempKey, finalKey);
+            registerTxCleanup(t.getId(), tempKey, finalKey);
 
             // 4) 티켓의 storageKey를 final로 갱신
             t.updateStorageKey(finalKey);
@@ -281,7 +284,7 @@ public class PresignEngine {
         s3.deleteObject(DeleteObjectRequest.builder().bucket(s3Props.bucket()).key(storageKey).build());
     }
 
-    private void registerTxCleanup(String tempKey, String finalKey) {
+    private void registerTxCleanup(Long ticketId, String tempKey, String finalKey) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -296,7 +299,12 @@ public class PresignEngine {
 
                 @Override
                 public void afterCompletion(int status) {
-                    if (status != STATUS_COMMITTED) {
+                    if (status == STATUS_UNKNOWN) {
+                        log.warn("Reconciling upload after unknown commit, ticketId={} candidate={}", ticketId, finalKey);
+                        status = commitLookup.upload(ticketId, tempKey, finalKey);
+                        if (status == STATUS_COMMITTED) afterCommit();
+                    }
+                    if (status == STATUS_ROLLED_BACK) {
                         try {
                             s3.deleteObject(DeleteObjectRequest.builder()
                                     .bucket(s3Props.bucket())

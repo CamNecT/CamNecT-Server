@@ -4,6 +4,7 @@ import CamNecT.server.domain.portfolio.dto.response.PortfolioPreviewResponse;
 import CamNecT.server.domain.portfolio.model.PortfolioProject;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -15,6 +16,10 @@ import jakarta.persistence.LockModeType;
 
 @Repository
 public interface PortfolioRepository extends JpaRepository<PortfolioProject, Long> {
+
+    @Modifying
+    @Query("update PortfolioProject p set p.isPublic = false where p.userId = :userId and p.isPublic = true")
+    int hidePublicProjects(@Param("userId") Long userId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PortfolioProject p where p.portfolioId = :portfolioId")

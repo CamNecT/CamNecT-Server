@@ -62,6 +62,9 @@ class LoginServicePushDeviceTest {
     UserRepository userRepository;
 
     @Mock
+    CamNecT.server.domain.portfolio.repository.PortfolioRepository portfolios;
+
+    @Mock
     JwtUtil jwtUtil;
 
     @Mock
@@ -205,6 +208,7 @@ class LoginServicePushDeviceTest {
                 .thenReturn(Optional.of("profile/user-1/images/avatar.png"));
 
         loginService.withdraw(1L, new WithdrawRequest("password"));
+        verify(portfolios).hidePublicProjects(1L);
 
         InOrder deletionOrder = inOrder(userRepository, experienceRepository);
         deletionOrder.verify(userRepository).findByIdForUpdate(1L);

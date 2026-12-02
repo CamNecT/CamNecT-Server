@@ -19,6 +19,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final ChatStompInterceptor chatStompInterceptor;
     private final ChatStompErrorHandler chatStompErrorHandler;
+    private final ChatSocketSessions socketSessions;
     private TaskScheduler messageBrokerTaskScheduler;
 
     @Autowired
@@ -58,6 +59,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                         "https://camnect-web.vercel.app",
                         "http://localhost:5173"
                 );
+    }
+
+    @Override
+    public void configureWebSocketTransport(org.springframework.web.socket.config.annotation.WebSocketTransportRegistration registration) {
+        registration.addDecoratorFactory(socketSessions);
+    }
+
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        registration.interceptors(socketSessions);
     }
 
     @Override

@@ -56,8 +56,18 @@ class PortfolioDefaultThumbnailTest {
 
         Users user = Users.builder().userId(1L).status(UserStatus.ACTIVE).build();
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(userRepository.existsById(1L)).thenReturn(true);
+        when(userRepository.findStatusByUserId(1L)).thenReturn(Optional.of(UserStatus.ACTIVE));
         when(publicUrlIssuer.issuePublicUrl(DEFAULT_THUMB_KEY)).thenReturn(DEFAULT_THUMB_URL);
+    }
+
+    @org.junit.jupiter.api.Test
+    void withdrawnOwnerIsHiddenBeforePortfolioLookup() {
+        when(userRepository.findStatusByUserId(2L)).thenReturn(Optional.of(UserStatus.WITHDRAWN));
+        org.junit.jupiter.api.Assertions.assertThrows(CamNecT.server.global.common.exception.CustomException.class,
+                () -> portfolioService.portfolioPreview(1L, 2L));
+        org.junit.jupiter.api.Assertions.assertThrows(CamNecT.server.global.common.exception.CustomException.class,
+                () -> portfolioService.portfolioDetail(1L, 2L, 3L));
+        org.mockito.Mockito.verifyNoInteractions(portfolioRepository, publicUrlIssuer);
     }
 
     @ParameterizedTest

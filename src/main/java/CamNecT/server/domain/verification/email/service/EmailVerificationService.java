@@ -1,6 +1,7 @@
 package CamNecT.server.domain.verification.email.service;
 
 import CamNecT.server.domain.auth.dto.password.ResetPasswordRequest;
+import CamNecT.server.domain.auth.limit.AuthMailRetryBudget;
 import CamNecT.server.domain.auth.dto.password.VerifyPasswordResetEmailRequest;
 import CamNecT.server.domain.auth.dto.password.VerifyPasswordResetEmailResponse;
 import CamNecT.server.domain.auth.dto.signup.VerifySignupEmailRequest;
@@ -10,7 +11,8 @@ import CamNecT.server.domain.auth.service.SignupService;
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.domain.verification.email.event.EmailVerificationCodeIssuedEvent;
-import CamNecT.server.domain.verification.email.model.EmailTokenUtil;
+import CamNecT.server.domain.users.model.UserStatus;
+import CamNecT.server.domain.verification.email.model.EmailCodeVerifier;
 import CamNecT.server.domain.verification.email.model.EmailVerificationToken;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationLockBucketRepository;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationTokenRepository;
@@ -24,9 +26,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.data.domain.PageRequest;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -52,6 +57,8 @@ public class EmailVerificationService {
     private final ApplicationEventPublisher applicationEventPublisher;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final EmailCodeVerifier verifier;
+    private final AuthMailRetryBudget retryBudget;
 
     @Value("${app.auth.email-verification.expiration-minutes:30}")
     private long expirationMinutes;
@@ -64,8 +71,12 @@ public class EmailVerificationService {
      * 1차: 이메일만 받고 코드 발급/발송
      * - email 기준으로 미사용 토큰 정리 후 최신 1개만 유지
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public long sendSignupCode(String email) {
+        return deliver(transactionTemplate.execute(status -> issueSignupCode(email)));
+    }
+
+    private EmailVerificationCodeIssuedEvent issueSignupCode(String email) {
         String normalizedEmail = normalize(email);
         lockEmailBucket(normalizedEmail);
 
@@ -77,8 +88,12 @@ public class EmailVerificationService {
         return issueCodeUnlessCoolingDown(normalizedEmail, null);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public long sendPasswordResetCode(String username, String email) {
+        return deliver(transactionTemplate.execute(status -> issueResetCode(username, email)));
+    }
+
+    private EmailVerificationCodeIssuedEvent issueResetCode(String username, String email) {
         String normalizedUsername = normalize(username);
         String normalizedEmail = normalize(email);
 
@@ -119,6 +134,7 @@ public class EmailVerificationService {
             Users user = userRepository.findByIdForUpdate(userId)
                     .orElseThrow(() -> new CustomException(AuthErrorCode.USER_NOT_FOUND));
 
+            var tokenPurpose = EmailCodeVerifier.Purpose.PASSWORD_RESET;
             PasswordService.validateRecoverableUser(user);
             String authoritativeEmail = user.getEmail();
             lockEmailBucket(authoritativeEmail);
@@ -131,7 +147,7 @@ public class EmailVerificationService {
             if (token.isExpired(now)) throw new CustomException(VerificationErrorCode.CODE_EXPIRED_OR_USED);
             if (token.isLocked()) throw new CustomException(VerificationErrorCode.TOO_MANY_ATTEMPTS);
 
-            if (!token.matchesCode(req.code())) {
+            if (!verifier.matches(token.getCodeHash(), canonicalEmail(token.getEmail()), tokenPurpose, req.code())) {
                 token.increaseAttempt();
                 return VerificationTransactionResult.failure(token.isLocked()
                         ? VerificationErrorCode.TOO_MANY_ATTEMPTS
@@ -143,7 +159,7 @@ public class EmailVerificationService {
 
             String resetToken = jwtUtil.generatePasswordResetToken(
                     user.getUserId(), user.getRole(), user.getPasswordHash());
-            long expiresMinutes = jwtUtil.getVerificationTokenExpirationMs() / 60000L;
+            long expiresMinutes = jwtUtil.getPasswordResetTokenExpirationMs() / 60000L;
 
             return VerificationTransactionResult.success(
                     new VerifyPasswordResetEmailResponse(resetToken, expiresMinutes)
@@ -171,6 +187,7 @@ public class EmailVerificationService {
             String normalizedEmail = normalize(req.email());
             lockEmailBucket(normalizedEmail);
 
+            var tokenPurpose = EmailCodeVerifier.Purpose.SIGNUP;
             if (userRepository.existsByEmail(normalizedEmail)) {
                 throw new CustomException(AuthErrorCode.EMAIL_ALREADY_EXISTS);
             }
@@ -183,7 +200,7 @@ public class EmailVerificationService {
             if (token.isExpired(now)) throw new CustomException(VerificationErrorCode.CODE_EXPIRED_OR_USED);
             if (token.isLocked()) throw new CustomException(VerificationErrorCode.TOO_MANY_ATTEMPTS);
 
-            if (!token.matchesCode(req.code())) {
+            if (!verifier.matches(token.getCodeHash(), canonicalEmail(token.getEmail()), tokenPurpose, req.code())) {
                 token.increaseAttempt();
                 return VerificationTransactionResult.failure(token.isLocked()
                         ? VerificationErrorCode.TOO_MANY_ATTEMPTS
@@ -209,40 +226,89 @@ public class EmailVerificationService {
         return unwrap(result);
     }
 
-    private long issueCodeUnlessCoolingDown(String email, Users tokenOwner) {
+    @Scheduled(fixedDelayString = "${app.auth.email-verification.retry-delay-ms:30000}", initialDelay = 30_000)
+    public void retryPendingDeliveries() {
+        var due = tokenRepository.findDueDeliveries(LocalDateTime.now(clock), PageRequest.of(0, 10));
+        for (Long id : due) {
+            if (!retryBudget.reserve()) break;
+            var issued = transactionTemplate.execute(status -> retryIfDue(id));
+            if (issued == null) continue;
+            try {
+                deliver(issued);
+            } catch (CustomException failure) {
+                if (failure.getErrorCode() != VerificationErrorCode.MAIL_SEND_FAILED) throw failure;
+            }
+        }
+    }
+
+    private EmailVerificationCodeIssuedEvent retryIfDue(Long id) {
+        EmailVerificationToken token = tokenRepository.lockDelivery(id).orElse(null);
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (token == null || !token.isDeliveryDue(now)) return null;
+        Users owner = token.getUser();
+        boolean eligible = owner == null ? !userRepository.existsByEmail(token.getEmail())
+                : owner.getStatus() != UserStatus.WITHDRAWN && owner.getStatus() != UserStatus.SUSPENDED
+                        && emailsEqual(owner.getEmail(), token.getEmail());
+        if (!eligible) {
+            token.markUsed(now);
+            return null;
+        }
+        // Pending records signed before a key rotation cannot be mailed. Release the active slot for a fresh request.
+        if (!verifier.canDeliver(token.getCodeHash(), token.getActiveEmail(), purposeOf(token))) {
+            token.markUsed(now);
+            return null;
+        }
+        return claimDelivery(token, now);
+    }
+
+    private EmailCodeVerifier.Purpose purposeOf(EmailVerificationToken token) {
+        return token.getUser() == null ? EmailCodeVerifier.Purpose.SIGNUP : EmailCodeVerifier.Purpose.PASSWORD_RESET;
+    }
+
+    private EmailVerificationCodeIssuedEvent claimDelivery(EmailVerificationToken token, LocalDateTime now) {
+        String code = verifier.deliveryCode(token.getCodeHash(), token.getActiveEmail(), purposeOf(token));
+        token.claimDelivery(now);
+        long remaining = Math.max(1, java.time.Duration.between(now, token.getExpiresAt()).toMinutes());
+        return new EmailVerificationCodeIssuedEvent(token.getId(), token.getDeliveryAttempts(), token.getEmail(), code, remaining);
+    }
+
+    private EmailVerificationCodeIssuedEvent issueCodeUnlessCoolingDown(String email, Users tokenOwner) {
         LocalDateTime now = LocalDateTime.now(clock);
         String activeEmail = canonicalEmail(email);
-        EmailVerificationToken activeToken = tokenRepository.findByActiveEmail(activeEmail).orElse(null);
+        EmailVerificationToken activeToken = tokenRepository.findByActiveEmailForUpdate(activeEmail).orElse(null);
         if (activeToken != null
                 && !activeToken.isExpired(now)
-                && isCoolingDown(activeToken, now)) {
-            if (tokenOwner != null) {
-                activeToken.linkUser(tokenOwner);
+                && isCoolingDown(activeToken, now)
+                && (activeToken.getUser() == null) == (tokenOwner == null)) {
+            if (activeToken.isDeliveryPending()) {
+                if (activeToken.isDeliveryDue(now)) return claimDelivery(activeToken, now);
+                throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED);
             }
-            // Keep the existing accepted-response contract without invalidating or re-mailing the current code.
-            return expirationMinutes;
+            return null;
         }
 
         // JPQL bulk delete executes before the IDENTITY insert, so the active-email unique guard cannot
         // observe the superseded token and the replacement at the same time.
         tokenRepository.deleteByActiveEmail(activeEmail);
 
-        String rawCode = EmailTokenUtil.new6DigitCode();
-        EmailVerificationToken token = EmailVerificationToken.issueForEmail(
-                email,
-                rawCode,
-                expirationMinutes,
-                now
-        );
-        if (tokenOwner != null) {
-            token.linkUser(tokenOwner);
-        }
+        var purpose = tokenOwner == null ? EmailCodeVerifier.Purpose.SIGNUP : EmailCodeVerifier.Purpose.PASSWORD_RESET;
+        EmailVerificationToken token = EmailVerificationToken.issue(email, tokenOwner,
+                verifier.issue(activeEmail, purpose), expirationMinutes, now);
         tokenRepository.save(token);
+        return claimDelivery(token, now);
+    }
 
-        applicationEventPublisher.publishEvent(
-                new EmailVerificationCodeIssuedEvent(email, rawCode, expirationMinutes)
-        );
-
+    private long deliver(EmailVerificationCodeIssuedEvent issued) {
+        if (issued != null) {
+            try {
+                applicationEventPublisher.publishEvent(issued);
+            } catch (RuntimeException failure) {
+                transactionTemplate.execute(status -> tokenRepository.scheduleRetry(issued.tokenId(), issued.attempt(),
+                        LocalDateTime.now(clock).plusSeconds(15L * issued.attempt())));
+                throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED);
+            }
+            transactionTemplate.execute(status -> tokenRepository.markDelivered(issued.tokenId()));
+        }
         return expirationMinutes;
     }
 

@@ -56,7 +56,7 @@ public class PortfolioService {
 
     public PortfolioResponse<List<PortfolioPreviewResponse>> portfolioPreview(Long userId, Long portfolioUserId) {
         requireAuthenticatedUser(userId);
-        if (!userRepository.existsById(portfolioUserId)) {
+        if (!hasVisibleOwner(portfolioUserId)) {
             throw new CustomException(UserErrorCode.USER_NOT_FOUND);
         }
 
@@ -83,6 +83,7 @@ public class PortfolioService {
 
     public PortfolioResponse<PortfolioDetailResponse> portfolioDetail(Long userId, Long portfolioUserId, Long portfolioId) {
         requireAuthenticatedUser(userId);
+        if (!hasVisibleOwner(portfolioUserId)) throw new CustomException(UserErrorCode.PORTFOLIO_NOT_FOUND);
         PortfolioProject project = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new CustomException(UserErrorCode.PORTFOLIO_NOT_FOUND));
 
@@ -300,6 +301,10 @@ public class PortfolioService {
 
     private void assertOwner(Long userId, PortfolioProject project) {
         if (!Objects.equals(project.getUserId(), userId)) throw new CustomException(UserErrorCode.PORTFOLIO_FORBIDDEN);
+    }
+
+    private boolean hasVisibleOwner(Long ownerId) {
+        return userRepository.findStatusByUserId(ownerId).filter(status -> status != UserStatus.WITHDRAWN).isPresent();
     }
 
     private Users requireAuthenticatedUser(Long userId) {

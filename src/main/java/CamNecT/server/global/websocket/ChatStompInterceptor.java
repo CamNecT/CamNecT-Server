@@ -56,6 +56,7 @@ public class ChatStompInterceptor implements ChannelInterceptor {
                 if (accessor.getSessionAttributes() == null) {
                     throw new CustomException(AuthErrorCode.INVALID_TOKEN);
                 }
+                accessor.getSessionAttributes().put("accessExpiresAt", jwtUtil.getExpiration(token));
                 accessor.getSessionAttributes().put("userId", userId);
                 accessor.getSessionAttributes().put("sessionId", sessionId);
                 accessor.getSessionAttributes().put("accessTokenHash", tokenSessionService.accessTokenHash(token));

@@ -170,7 +170,8 @@ public class AdminDocumentVerificationService {
         DocumentVerificationSubmission s = submissionRepo.findById(submissionId)
                 .orElseThrow(() -> new CustomException(VerificationErrorCode.SUBMISSION_NOT_FOUND));
 
-        if (!StringUtils.hasText(s.getStorageKey())) {
+        if (usersRepository.findStatusByUserId(s.getUserId()).filter(status -> status != UserStatus.WITHDRAWN).isEmpty()
+                || !StringUtils.hasText(s.getStorageKey())) {
             throw new CustomException(VerificationErrorCode.FILE_NOT_FOUND);
         }
 

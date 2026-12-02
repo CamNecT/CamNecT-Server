@@ -53,7 +53,7 @@ class PresignEngineConsumeLockingTest {
                 new S3Props("bucket", "ap-northeast-2", "camnect"),
                 new PresignProps(600, 600),
                 ticketRepository,
-                Clock.systemDefaultZone()
+                Clock.systemDefaultZone(), org.mockito.Mockito.mock(StorageCommitLookup.class)
         );
     }
 

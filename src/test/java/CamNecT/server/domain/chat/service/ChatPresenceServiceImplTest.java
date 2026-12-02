@@ -6,7 +6,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ChatPresenceServiceImplTest {
 
-    private final ChatPresenceServiceImpl presenceService = new ChatPresenceServiceImpl();
+    private final CamNecT.server.global.websocket.ChatSocketSessions sockets =
+            org.mockito.Mockito.mock(CamNecT.server.global.websocket.ChatSocketSessions.class);
+    private final ChatPresenceServiceImpl presenceService = new ChatPresenceServiceImpl(sockets);
+
+    @org.junit.jupiter.api.BeforeEach
+    void connectedSessionsAreActive() {
+        org.mockito.Mockito.when(sockets.isActive(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+    }
+
+    @Test
+    void readReceiptRequiresAnActiveDeviceInTheRoom() {
+        presenceService.enter(1L, 2L, "first", "sub", "login-a", null);
+        presenceService.enter(1L, 2L, "second", "sub", "login-b", null);
+        org.mockito.Mockito.when(sockets.isActive("first")).thenReturn(false);
+        assertThat(presenceService.isPresent(1L, 2L)).isTrue();
+        presenceService.leaveSession("second");
+        assertThat(presenceService.isPresent(1L, 2L)).isFalse();
+    }
 
     @Test
     void onlyTheMatchingRoomUserAndLoginSeeTheBoundaryOnEveryRefetch() {

@@ -19,6 +19,8 @@ import java.io.IOException;
 @RestController
 @RequiredArgsConstructor
 public class ActivityImportController {
+    private static final int MAX_BODY_BYTES = 12_000_000;
+    private final java.util.concurrent.Semaphore capacity = new java.util.concurrent.Semaphore(4);
     private final ActivityImportAuth auth;
     private final ActivityImportService service;
     private final ObjectMapper mapper;
@@ -37,6 +39,7 @@ public class ActivityImportController {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "40300 크롤러 수집이 비활성화되었거나 서명 키가 설정되지 않음", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "40900 동일 revision의 수집 내용 해시 불일치", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "41300 원문 본문이 12,000,000바이트 초과", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "42900 수집 처리 한도 초과", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "415", description = "41500 application/json 요청이 아님", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ApiResponse<ActivityImportService.Result> ingest(HttpServletRequest request) throws IOException {
@@ -56,6 +59,7 @@ public class ActivityImportController {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "40300 크롤러 수집이 비활성화되었거나 서명 키가 설정되지 않음", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "40900 동일 revision의 수집 내용 해시 불일치", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "41300 원문 본문이 12,000,000바이트 초과", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "42900 수집 처리 한도 초과", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "415", description = "41500 application/json 요청이 아님", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ApiResponse<ActivityImportService.Result> ingestStudent(HttpServletRequest request) throws IOException {
@@ -63,9 +67,23 @@ public class ActivityImportController {
     }
 
     private ApiResponse<ActivityImportService.Result> ingest(HttpServletRequest request, boolean student) throws IOException {
-        byte[] body = request.getInputStream().readNBytes(12_000_001);
-        if (body.length > 12_000_000) throw new CustomException(ErrorCode.PAYLOAD_TOO_LARGE);
-        auth.verify(student ? ActivityImportAuth.STUDENT_PATH : ActivityImportAuth.PATH, request.getHeader("X-Crawler-Timestamp"), request.getHeader("X-Crawler-Signature"), body);
+        String timestamp = request.getHeader("X-Crawler-Timestamp");
+        String signature = request.getHeader("X-Crawler-Signature");
+        auth.validateHeaders(timestamp, signature);
+        if (request.getContentLengthLong() > MAX_BODY_BYTES) throw new CustomException(ErrorCode.PAYLOAD_TOO_LARGE);
+        if (!capacity.tryAcquire()) throw new CustomException(ErrorCode.TOO_MANY_REQUESTS);
+        try {
+            return readAndImport(request, student, timestamp, signature);
+        } finally {
+            capacity.release();
+        }
+    }
+
+    private ApiResponse<ActivityImportService.Result> readAndImport(HttpServletRequest request, boolean student,
+                                                                    String timestamp, String signature) throws IOException {
+        byte[] body = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
+        if (body.length > MAX_BODY_BYTES) throw new CustomException(ErrorCode.PAYLOAD_TOO_LARGE);
+        auth.verify(student ? ActivityImportAuth.STUDENT_PATH : ActivityImportAuth.PATH, timestamp, signature, body);
         ActivityImportRequest payload;
         try { payload = mapper.readValue(body, ActivityImportRequest.class); }
         catch (IOException exception) { throw new CustomException(ErrorCode.BAD_REQUEST); }

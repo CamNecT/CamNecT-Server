@@ -17,6 +17,9 @@ public class TokenSessionService {
 
     private final TokenSessionStore tokenSessionStore;
     private final JwtUtil jwtUtil;
+    private final org.springframework.context.ApplicationEventPublisher events;
+
+    public record Revoked(Long userId, String sessionId) {}
 
     public void create(Long userId, String accessToken, String refreshToken) {
         String sessionId = requireSessionId(accessToken);
@@ -74,6 +77,7 @@ public class TokenSessionService {
         );
 
         if (result == TokenSessionStore.RefreshRotationResult.MISMATCH) {
+            events.publishEvent(new Revoked(userId, sessionId));
             throw new CustomException(AuthErrorCode.REFRESH_TOKEN_REUSED);
         }
         if (result == TokenSessionStore.RefreshRotationResult.NOT_FOUND) {
@@ -83,10 +87,12 @@ public class TokenSessionService {
 
     public void revokeSession(Long userId, String sessionId) {
         tokenSessionStore.deleteSession(userId, sessionId);
+        events.publishEvent(new Revoked(userId, sessionId));
     }
 
     public void revokeAll(Long userId) {
         tokenSessionStore.deleteAll(userId);
+        events.publishEvent(new Revoked(userId, null));
     }
 
     public String accessTokenHash(String accessToken) {
