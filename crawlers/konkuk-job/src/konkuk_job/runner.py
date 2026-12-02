@@ -127,10 +127,11 @@ def run(client, store, max_articles=20, max_pages=20, seconds=480, publisher=Non
             articles, pages = collect_listing(client, max_pages)
         summary.update(discovered=len(articles), pages=pages)
         # Oldest or unseen first, so a capped recurring run eventually revisits every post.
-        failures = {article_id: store.get_failure(article_id) for article_id in articles}
+        states = store.read_priority_states(articles, publisher is not None)
+        failures = {article_id: state.get('failure') for article_id, state in states.items()}
         def priority(article_id):
-            meta = store.get(article_id)
-            receipt = store.get_publication(article_id) if publisher else None
+            meta = states[article_id].get('metadata')
+            receipt = states[article_id].get('receipt')
             pending = publisher is not None and (not receipt or not meta or receipt.get('destination') != publisher.url
                                                 or receipt['sourceVersion'] != meta['version'])
             # A poison record cannot consume every slot ahead of healthy/new records.

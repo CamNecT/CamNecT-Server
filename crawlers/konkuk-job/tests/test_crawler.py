@@ -310,6 +310,16 @@ class AwsTests(unittest.TestCase):
             stub.add_response('put_item', {})
             store.put_meta({'articleId': '1', 'lastSeenAt': 'now'}, None, True)
             stub.assert_no_pending_responses()
+        pk = store.source + '#1'
+        with Stubber(table.meta.client) as stub:
+            stub.add_response('batch_get_item', {'Responses': {'test-table': []}, 'UnprocessedKeys': {
+                'test-table': {'Keys': [{'pk': {'S': pk}}], 'ConsistentRead': True}}})
+            stub.add_response('batch_get_item', {'Responses': {'test-table': [
+                {'pk': {'S': pk}, 'metadata': {'S': '{"version":2}'}}]}},
+                {'RequestItems': {'test-table': {'Keys': [{'pk': pk}], 'ConsistentRead': True}}})
+            self.assertEqual({'1': {'metadata': {'version': 2}}, '2': {}},
+                             store.read_priority_states(['1', '2'], True))
+            stub.assert_no_pending_responses()
 
     def test_s3_duplicate_blob_is_success_and_other_errors_propagate(self):
         from botocore.exceptions import ClientError

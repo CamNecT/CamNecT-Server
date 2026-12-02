@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+import time
 import uuid
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -17,6 +18,11 @@ def encode(value):
 
 
 class Store:
+    def read_priority_states(self, ids, include_receipts):
+        return {article_id: {'failure': self.get_failure(article_id), 'metadata': self.get(article_id),
+                             'receipt': self.get_publication(article_id) if include_receipts else None}
+                for article_id in ids}
+
     def record_failure(self, article_id, phase, error):
         previous = self.get_failure(article_id) or {}
         attempts = min(int(previous.get('attempts', 0)) + 1, 32)
@@ -167,6 +173,32 @@ class AwsStore(Store):
     def __init__(self, table, bucket, s3, source=SOURCE):
         self.source = source
         self.table, self.bucket, self.s3 = table, bucket, s3
+
+    def read_priority_states(self, ids, include_receipts):
+        states = {article_id: {} for article_id in ids}
+        partitions = {}
+        for article_id in states:
+            pk = f'{self.source}#{article_id}'
+            partitions[pk] = (article_id, 'metadata')
+            partitions['FAILURE#' + pk] = (article_id, 'failure')
+            if include_receipts:
+                partitions['PUBLISH#' + pk] = (article_id, 'receipt')
+        keys = [{'pk': pk} for pk in partitions]
+        table_name = self.table.name
+        for offset in range(0, len(keys), 100):
+            request = {table_name: {'Keys': keys[offset:offset + 100], 'ConsistentRead': True}}
+            for attempt in range(5):
+                result = self.table.meta.client.batch_get_item(RequestItems=request)
+                for item in result['Responses'].get(table_name, []):
+                    article_id, field = partitions[item['pk']]
+                    states[article_id][field] = json.loads(item[field])
+                request = result.get('UnprocessedKeys', {})
+                if not request:
+                    break
+                if attempt == 4:
+                    raise RuntimeError('DynamoDB did not return all requested crawl states')
+                time.sleep(0.05 * (2 ** attempt))
+        return states
 
     def get_pending(self):
         item = self.table.get_item(Key={'pk': f'CURSOR#{self.source}'}, ConsistentRead=True).get('Item')
