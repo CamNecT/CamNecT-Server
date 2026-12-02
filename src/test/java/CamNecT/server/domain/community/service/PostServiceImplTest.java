@@ -355,6 +355,22 @@ class PostServiceImplTest {
     }
 
     @Test
+    void administratorAlreadyHasAccessWhenPurchasingAnAcceptedQuestion() {
+        Users viewer = Users.builder().userId(2L).role(UserRole.ADMIN).status(UserStatus.ACTIVE).build();
+        Posts post = post(1L, BoardCode.QUESTION, false, PostStatus.PUBLISHED);
+        when(accountAccessGuard.requireAccessibleForUpdate(2L)).thenReturn(viewer);
+        when(postsRepository.findByIdForRead(10L)).thenReturn(Optional.of(post));
+        when(pointService.getBalance(2L)).thenReturn(250);
+
+        PurchasePostAccessResponse result = service.purchasePostAccess(2L, 10L);
+
+        assertThat(result.accessStatus()).isEqualTo(ContentAccessStatus.GRANTED);
+        assertThat(result.remainingPoints()).isEqualTo(250);
+        verify(pointService, never()).spendPoint(anyLong(), anyInt(), any());
+        verify(postAccessRepository, never()).save(any());
+    }
+
+    @Test
     void purchaseAfterAcceptanceSpendsOnceAndCreatesAccess() {
         Users viewer = Users.builder().userId(2L).status(UserStatus.ACTIVE).build();
         Posts post = post(1L, BoardCode.QUESTION, false, PostStatus.PUBLISHED);
