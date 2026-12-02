@@ -1,6 +1,8 @@
 package CamNecT.server.global.notification.repository;
 
 import CamNecT.server.global.common.config.QuerydslConfig;
+import CamNecT.server.domain.users.model.UserStatus;
+import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.global.notification.model.Platform;
 import CamNecT.server.global.notification.model.PushDevice;
 import org.junit.jupiter.api.Test;
@@ -63,6 +65,22 @@ class PushDeviceRepositoryTest {
         assertThat(repository.findAll())
                 .extracting(PushDevice::getActiveFcmToken)
                 .containsOnlyNulls();
+    }
+
+    @Test
+    void deliveryTracksAccountStatusAndPreservesConsentWhenRestored() {
+        Users user = entityManager.persistAndFlush(Users.builder().username("push-recipient")
+                .name("recipient").passwordHash("encoded").status(UserStatus.ACTIVE).build());
+        PushDevice saved = repository.saveAndFlush(device(user.getUserId(), "device-a", "token-a", true));
+
+        assertThat(repository.findDeliverableDevices(user.getUserId())).containsExactly(saved);
+        user.changeStatus(UserStatus.SUSPENDED);
+        assertThat(repository.findDeliverableDevices(user.getUserId())).isEmpty();
+        user.changeStatus(UserStatus.ACTIVE);
+        assertThat(repository.findDeliverableDevices(user.getUserId())).containsExactly(saved);
+        user.changeStatus(UserStatus.WITHDRAWN);
+        assertThat(repository.findDeliverableDevices(user.getUserId())).isEmpty();
+        assertThat(saved.isEnabled()).isTrue();
     }
 
     private PushDevice device(Long userId, String deviceId, String token, boolean enabled) {

@@ -1,6 +1,7 @@
 package CamNecT.server.domain.verification.email.repository;
 
 import CamNecT.server.domain.verification.email.model.EmailVerificationToken;
+import CamNecT.server.domain.verification.email.model.EmailTokenFixtures;
 import CamNecT.server.global.common.config.QuerydslConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,10 +28,10 @@ class EmailVerificationTokenActiveInvariantTest {
 
     @Test
     void databaseRejectsSecondActiveTokenForSameEmail() {
-        repository.saveAndFlush(EmailVerificationToken.issueForEmail(EMAIL, "123456", 30, NOW));
+        repository.saveAndFlush(EmailTokenFixtures.legacy(EMAIL, "123456", 30, NOW));
 
         assertThatThrownBy(() -> repository.saveAndFlush(
-                EmailVerificationToken.issueForEmail(
+                EmailTokenFixtures.legacy(
                         " User@Example.COM ",
                         "654321",
                         30,
@@ -41,12 +42,12 @@ class EmailVerificationTokenActiveInvariantTest {
 
     @Test
     void usedTokenReleasesActiveEmailForReplacement() {
-        EmailVerificationToken used = EmailVerificationToken.issueForEmail(EMAIL, "123456", 30, NOW);
+        EmailVerificationToken used = EmailTokenFixtures.legacy(EMAIL, "123456", 30, NOW);
         used.markUsed(NOW.plusSeconds(1));
         repository.saveAndFlush(used);
 
         EmailVerificationToken replacement = repository.saveAndFlush(
-                EmailVerificationToken.issueForEmail(EMAIL, "654321", 30, NOW.plusSeconds(2))
+                EmailTokenFixtures.legacy(EMAIL, "654321", 30, NOW.plusSeconds(2))
         );
 
         assertThat(used.getActiveEmail()).isNull();

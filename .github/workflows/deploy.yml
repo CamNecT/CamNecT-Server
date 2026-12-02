@@ -21,41 +21,29 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: gradle
-      - name: Run tests
-        run: |
-          chmod +x gradlew
-          ./gradlew test --no-daemon
-          python3 -m unittest discover -s .github/deploy -p 'test_*.py'
-          python3 -m unittest discover -s tag-suggestions
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
 
   build:
+    if: ${{ github.ref == 'refs/heads/main' || inputs.preview }}
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.image.outputs.digest }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Login to Docker Hub
         if: ${{ !inputs.preview }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
       - name: Build production image
         id: image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: ./Dockerfile
@@ -68,89 +56,69 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  verify-memory:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.preview }}
+    uses: ./.github/workflows/release-memory-arm.yml
+    permissions:
+      contents: read
+    with:
+      release_sha: ${{ github.sha }}
+      digest: ${{ needs.build.outputs.digest }}
+    secrets:
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+
   release:
-    needs: [test, build]
-    if: ${{ !inputs.preview }}
+    needs: [test, build, verify-memory]
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.preview }}
     runs-on: ubuntu-latest
     env:
       IMAGE: ${{ secrets.DOCKER_USERNAME }}/camnect-server
       DIGEST: ${{ needs.build.outputs.digest }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Login to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
       - name: Publish tested image
-        run: docker buildx imagetools create --tag "$IMAGE:sha-$GITHUB_SHA" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+        run: docker buildx imagetools create --tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE@$DIGEST"
       - name: Upload production Compose and deployment check to EC2
         if: github.event_name != 'workflow_dispatch' || inputs.deploy
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@917f8b81dfc1ccd331fef9e2d61bdc6c8be94634 # v0.1.7
         with:
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USERNAME }}
           key: ${{ secrets.KEY }}
-          source: "docker-compose.prod.yml,.github/deploy/check-phone-deployment.py,tag-suggestions/worker.py"
-          target: "/home/${{ secrets.USERNAME }}/camnect-project/"
+          source: "docker-compose.prod.yml,.github/deploy/check-phone-deployment.py,.github/deploy/release.py,tag-suggestions/worker.py,tag-suggestions/image_worker.py"
+          target: "/home/${{ secrets.USERNAME }}/camnect-project/incoming/${{ github.sha }}/"
           overwrite: true
       - name: Deploy to EC2
         if: github.event_name != 'workflow_dispatch' || inputs.deploy
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
         env:
           CAMNECT_SERVER_IMAGE: ${{ env.IMAGE }}@${{ env.DIGEST }}
+          CAMNECT_APP_MEMORY_MIB: ${{ vars.CAMNECT_APP_MEMORY_MIB }}
+          CAMNECT_OCR_MODE: ${{ vars.CAMNECT_OCR_MODE }}
+          CAMNECT_OCR_IMAGE_ID: ${{ vars.CAMNECT_OCR_IMAGE_ID }}
+          RELEASE_SHA: ${{ github.sha }}
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
         with:
-          envs: CAMNECT_SERVER_IMAGE
+          command_timeout: 45m
+          envs: CAMNECT_SERVER_IMAGE,RELEASE_SHA,DOCKER_USERNAME,DOCKER_PASSWORD,CAMNECT_APP_MEMORY_MIB,CAMNECT_OCR_MODE,CAMNECT_OCR_IMAGE_ID
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USERNAME }}
           key: ${{ secrets.KEY }}
           script: |
-            set -e
-            cd /home/${{ secrets.USERNAME }}/camnect-project
-            if [ ! -f .env.prod ]; then
-              echo "[ERROR] .env.prod not found in camnect-project"
-              exit 1
-            fi
-            export DOCKER_USERNAME="${{ secrets.DOCKER_USERNAME }}"
-            echo 'a988b4c1209582541db1df0bcc18c2c5fcf334440aa00dc21a9b83e02762f4b9  /etc/camnect/readers/camnect-v1.3.1.zip' | sudo sha256sum -c -
-            sudo -E python3 .github/deploy/check-phone-deployment.py --compose docker-compose.prod.yml --check-network
-            if command -v docker-compose >/dev/null 2>&1; then
-              DC="docker-compose"
-            else
-              DC="docker compose"
-            fi
-            echo "${{ secrets.DOCKER_PASSWORD }}" | sudo docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
-            sudo env CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" $DC -f docker-compose.prod.yml pull app tag-reader
-            # The OCR image is provisioned privately on EC2, independently of the public build.
-            profiles=""
-            if sudo docker image inspect camnect/community-tag-image:sp25-r1 >/dev/null 2>&1; then
-              profiles=image-suggestions
-            fi
-            worker_sha=$(sha256sum tag-suggestions/worker.py | cut -d' ' -f1)
-            sudo env COMPOSE_PROFILES="$profiles" CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" CAMNECT_TAG_WORKER_SHA="$worker_sha" $DC -f docker-compose.prod.yml up -d --remove-orphans
-            if [ -n "$profiles" ]; then
-              image_reader=$(sudo env COMPOSE_PROFILES="$profiles" CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" $DC -f docker-compose.prod.yml ps -q tag-image-reader)
-              for attempt in $(seq 1 15); do
-                if sudo docker exec "$image_reader" python -Ic "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/ready',timeout=3).close()"; then break; fi
-                if [ "$attempt" = 15 ]; then exit 1; fi
-                sleep 2
-              done
-            fi
-            reader=$(sudo env CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" $DC -f docker-compose.prod.yml ps -q tag-reader)
-            for attempt in $(seq 1 15); do
-              if sudo docker exec "$reader" python -Ic "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/ready',timeout=2).close()"; then break; fi
-              if [ "$attempt" = 15 ]; then exit 1; fi
-              sleep 2
-            done
-            # The guest activity list reads MySQL even when the table is empty.
-            for attempt in $(seq 1 60); do
-              status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 3 'http://127.0.0.1:8080/api/activity?size=1') || status=000
-              if [ "$status" = 200 ]; then break; fi
-              if [ "$attempt" = 60 ]; then
-                echo "[ERROR] Application and database readiness check failed (HTTP $status)"
-                exit 1
-              fi
-              sleep 2
-            done
-            sudo docker image prune -f
+            set -eu
+            cd "$HOME/camnect-project"
+            printf '%s' "$DOCKER_PASSWORD" | sudo docker login -u "$DOCKER_USERNAME" --password-stdin
+            sudo env CAMNECT_APP_MEMORY_MIB="$CAMNECT_APP_MEMORY_MIB" CAMNECT_OCR_MODE="$CAMNECT_OCR_MODE" CAMNECT_OCR_IMAGE_ID="$CAMNECT_OCR_IMAGE_ID" \
+              CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" DOCKER_USERNAME="$DOCKER_USERNAME" \
+              python3 "incoming/$RELEASE_SHA/.github/deploy/release.py" "incoming/$RELEASE_SHA"
+      - name: Mark deployed image as latest
+        if: github.event_name != 'workflow_dispatch' || inputs.deploy
+        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"

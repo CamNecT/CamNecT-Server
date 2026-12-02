@@ -9,6 +9,10 @@ Parameters:
   CrawlerAlarmArn:
     Type: String
     AllowedPattern: 'arn:aws:cloudwatch:ap-northeast-2:117088935250:alarm:.+'
+  ScheduledSuccessAlarmArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws:cloudwatch:ap-northeast-2:117088935250:alarm:.+$'
   DiscordWebhookSecretArn:
     Type: String
     AllowedPattern: 'arn:aws:secretsmanager:ap-northeast-2:117088935250:secret:camnect/konkuk-job/discord-webhook-.+'
@@ -21,6 +25,8 @@ Rules:
     Assertions:
       - Assert: !Equals [!Ref 'AWS::AccountId', !Ref ExpectedAccountId]
         AssertDescription: Deploy only to the crawler AWS account.
+Conditions:
+  HasSuccessAlarm: !Not [!Equals [!Ref ScheduledSuccessAlarmArn, '']]
 Resources:
   AlarmTopic:
     Type: AWS::SNS::Topic
@@ -40,7 +46,7 @@ Resources:
               StringEquals:
                 aws:SourceAccount: !Ref 'AWS::AccountId'
               ArnEquals:
-                aws:SourceArn: !Ref CrawlerAlarmArn
+                aws:SourceArn: !If [HasSuccessAlarm, [!Ref CrawlerAlarmArn, !Ref ScheduledSuccessAlarmArn], !Ref CrawlerAlarmArn]
   FailedDeliveries:
     Type: AWS::SQS::Queue
     DeletionPolicy: Retain
@@ -77,6 +83,7 @@ Resources:
           EXPECTED_ACCOUNT_ID: !Ref ExpectedAccountId
           ALARM_TOPIC_ARN: !Ref AlarmTopic
           CRAWLER_ALARM_ARN: !Ref CrawlerAlarmArn
+          SCHEDULED_SUCCESS_ALARM_ARN: !Ref ScheduledSuccessAlarmArn
           DISCORD_WEBHOOK_SECRET_ARN: !Ref DiscordWebhookSecretArn
           DISCORD_CHANNEL_ID: !Ref DiscordChannelId
       Policies:

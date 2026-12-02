@@ -8,15 +8,21 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
+import CamNecT.server.global.websocket.ChatSocketSessions;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.event.EventListener;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 @Service
+@RequiredArgsConstructor
 @Slf4j
 public class ChatPresenceServiceImpl implements ChatPresenceService {
 
+    private final ChatSocketSessions sockets;
     private final Map<PresenceKey, Set<SubscriptionKey>> subscriptionsByPresence = new HashMap<>();
     private final Map<String, Map<String, PresenceKey>> presencesBySession = new HashMap<>();
     private final Map<SubscriptionKey, UnreadBoundary> subscriptionBoundaries = new HashMap<>();
@@ -122,12 +128,21 @@ public class ChatPresenceServiceImpl implements ChatPresenceService {
     }
 
     @Override
-    public synchronized boolean isPresent(Long roomId, Long userId) {
-        Set<SubscriptionKey> subscriptions = subscriptionsByPresence.get(new PresenceKey(roomId, userId));
-        boolean present = subscriptions != null && !subscriptions.isEmpty();
+    public boolean isPresent(Long roomId, Long userId) {
+        List<String> candidates;
+        synchronized (this) {
+            candidates = subscriptionsByPresence.getOrDefault(new PresenceKey(roomId, userId), Set.of())
+                    .stream().map(SubscriptionKey::sessionId).distinct().toList();
+        }
+        boolean present = candidates.stream().anyMatch(sockets::isActive);
 
         log.debug("[chat-presence] check room={}, user={}, present={}", roomId, userId, present);
         return present;
+    }
+
+    @EventListener
+    public void onSocketClosed(ChatSocketSessions.Closed event) {
+        leaveSession(event.socketId());
     }
 
     private void removeSubscription(PresenceKey presenceKey, SubscriptionKey subscriptionKey) {

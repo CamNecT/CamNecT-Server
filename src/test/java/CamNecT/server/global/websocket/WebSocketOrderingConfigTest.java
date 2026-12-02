@@ -15,7 +15,7 @@ class WebSocketOrderingConfigTest {
     void preservesBrokerPublishOrderWithoutDisablingStompErrorFrames() {
         WebSocketConfig config = new WebSocketConfig(
                 mock(ChatStompInterceptor.class),
-                mock(ChatStompErrorHandler.class)
+                mock(ChatStompErrorHandler.class), mock(ChatSocketSessions.class)
         );
         MessageBrokerRegistry brokerRegistry = mock(MessageBrokerRegistry.class, RETURNS_DEEP_STUBS);
         StompEndpointRegistry endpointRegistry = mock(StompEndpointRegistry.class, RETURNS_DEEP_STUBS);

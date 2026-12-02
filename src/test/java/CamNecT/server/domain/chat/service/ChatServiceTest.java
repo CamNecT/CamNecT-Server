@@ -71,6 +71,7 @@ class ChatServiceTest {
     @Mock AccountAccessGuard accountAccessGuard;
     @Mock UserReportPenaltyService penalties;
 
+    @Mock CamNecT.server.domain.activity.repository.recruitment.TeamApplicationRepository teamApplications;
     @InjectMocks ChatService chatService;
 
     @Test
@@ -602,7 +603,7 @@ class ChatServiceTest {
         when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(receiver));
         when(accountAccessGuard.requireAccessibleForUpdate(2L)).thenReturn(requester);
         when(userProfileRepository.existsByUserIdAndOpenToCoffeeChatTrue(1L)).thenReturn(true);
-        when(tagRepository.findAllById(List.of())).thenReturn(List.of());
+        when(tagRepository.findActiveWithActiveCategory(List.of())).thenReturn(List.of());
         when(chatRequestRepository.save(any(ChatRequest.class))).thenReturn(savedRequest);
         when(savedRequest.getId()).thenReturn(10L);
 

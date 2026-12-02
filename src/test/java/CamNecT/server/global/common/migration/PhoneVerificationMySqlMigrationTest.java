@@ -30,12 +30,39 @@ class PhoneVerificationMySqlMigrationTest {
         assertThat(phoneMigrations.migrate().migrationsExecuted).isEqualTo(2);
         assertThat(phoneMigrations.info().current().getVersion().getVersion()).isEqualTo("22");
 
+        Flyway.configure().dataSource(url, user, password).target("35.4").load().migrate();
+        try (var connection = DriverManager.getConnection(url, user, password);
+             var sql = connection.createStatement()) {
+            sql.execute("INSERT IGNORE INTO boards (code,name) VALUES ('INFO','Info')");
+            sql.execute("""
+                    INSERT INTO posts (post_id,access_type,context,created_at,is_anonymous,status,title,updated_at,board_id,user_id)
+                    SELECT 9010,'FREE','body',NOW(),0,'PUBLISHED','legacy views',NOW(),board_id,9001
+                    FROM boards WHERE code='INFO'
+                    """);
+            sql.execute("""
+                    INSERT INTO post_stats (post_id,bookmark_count,comment_count,created_at,hot_score,last_activity_at,
+                                            like_count,like_rewarded_3,root_comment_count,view_count)
+                    VALUES (9010,0,0,NOW(),45,NOW(),0,0,0,45)
+                    """);
+            sql.execute("INSERT INTO post_viewers (post_id,user_id,last_viewed_on) VALUES (9010,9001,'2025-01-15')");
+        }
+
         var flyway = Flyway.configure().dataSource(url, user, password).load();
         flyway.migrate();
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         try (var connection = DriverManager.getConnection(url, user, password);
              var sql = connection.createStatement()) {
+            try (var row = sql.executeQuery("""
+                    SELECT v.last_counted_at, s.view_count, s.hot_score FROM post_viewers v
+                    JOIN post_stats s ON s.post_id = v.post_id WHERE v.post_id=9010 AND v.user_id=9001
+                    """)) {
+                assertThat(row.next()).isTrue();
+                assertThat(row.getObject(1, java.time.LocalDateTime.class))
+                        .isEqualTo(java.time.LocalDateTime.parse("2025-01-15T14:59:59.999999"));
+                assertThat(row.getLong(2)).isEqualTo(45);
+                assertThat(row.getLong(3)).isEqualTo(45);
+            }
             try (var row = sql.executeQuery("SELECT email,phone_num,phone_verified_at FROM users WHERE user_id=9001")) {
                 assertThat(row.next()).isTrue();
                 assertThat(row.getString(1)).isEqualTo("existing@example.com");

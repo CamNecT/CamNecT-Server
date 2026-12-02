@@ -61,6 +61,16 @@ class PortfolioDefaultThumbnailTest {
         when(publicUrlIssuer.issuePublicUrl(DEFAULT_THUMB_KEY)).thenReturn(DEFAULT_THUMB_URL);
     }
 
+    @org.junit.jupiter.api.Test
+    void withdrawnOwnerIsHiddenBeforePortfolioLookup() {
+        when(userRepository.findStatusByUserId(2L)).thenReturn(Optional.of(UserStatus.WITHDRAWN));
+        org.junit.jupiter.api.Assertions.assertThrows(CamNecT.server.global.common.exception.CustomException.class,
+                () -> portfolioService.portfolioPreview(1L, 2L));
+        org.junit.jupiter.api.Assertions.assertThrows(CamNecT.server.global.common.exception.CustomException.class,
+                () -> portfolioService.portfolioDetail(1L, 2L, 3L));
+        org.mockito.Mockito.verifyNoInteractions(portfolioRepository, publicUrlIssuer);
+    }
+
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", "   ", "기본이미지"})

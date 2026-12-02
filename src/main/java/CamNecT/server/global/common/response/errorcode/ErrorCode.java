@@ -35,6 +35,8 @@ public enum ErrorCode implements BaseErrorCode {
     // 410xx
     GONE(HttpStatus.GONE, 41000, "더 이상 제공하지 않는 API입니다."),
 
+    TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, 42900, "요청이 많습니다. 잠시 후 다시 시도해주세요."),
+
     // 413xx
     PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, 41300, "요청 본문 크기가 제한을 초과했습니다."),
 

@@ -1,0 +1,42 @@
+name: ARM release memory check
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/deploy/release.py
+      - .github/deploy/check-release-memory.sh
+      - .github/workflows/deploy.yml
+      - .github/workflows/release-memory-arm.yml
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      digest:
+        type: string
+        required: true
+      release_sha:
+        type: string
+        required: true
+    secrets:
+      DOCKER_USERNAME:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.pull_request.base.ref == 'main' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify main release image on native ARM
+        env:
+          IMAGE_NAMESPACE: ${{ secrets.DOCKER_USERNAME || vars.DOCKER_USERNAME }}
+          RELEASE_SHA: ${{ inputs.release_sha || github.event.pull_request.base.sha || github.sha }}
+          REQUIRE_BUILD_DIGEST: ${{ inputs.release_sha != '' }}
+          RELEASE_DIGEST: ${{ inputs.digest }}
+        run: bash .github/deploy/check-release-memory.sh

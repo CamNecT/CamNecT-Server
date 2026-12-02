@@ -8,8 +8,11 @@ import CamNecT.server.domain.community.service.PostService;
 import CamNecT.server.domain.profile.components.institutions.model.Institutions;
 import CamNecT.server.domain.profile.components.majors.model.Majors;
 import CamNecT.server.domain.users.model.UserProfile;
+import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.global.jwt.service.TokenSessionService;
+import CamNecT.server.global.jwt.util.JwtUtil;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +35,8 @@ class GuestReadIntegrationTest {
     @Autowired EntityManager em;
     @Autowired BoardsRepository boards;
     @Autowired PostService posts;
+    @Autowired JwtUtil jwt;
+    @Autowired TokenSessionService sessions;
 
     private Users user() {
         var user = Users.builder().username(UUID.randomUUID().toString()).passwordHash("fixture").name("member").build();
@@ -81,6 +86,31 @@ class GuestReadIntegrationTest {
         em.clear();
         mvc.perform(get(detail + info.getId())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.author").isEmpty());
+    }
+
+    @Test
+    void headAndGuestReadsDoNotConsumeTheFirstCountedGet() throws Exception {
+        Users owner = user();
+        Users reader = user();
+        reader.changeStatus(UserStatus.ACTIVE);
+        var info = seedPost(BoardCode.INFO, owner);
+        var second = seedPost(BoardCode.INFO, owner);
+        String path = "/api/community/posts/" + info.getId();
+        String sessionId = UUID.randomUUID().toString();
+        String token = jwt.generateAccessToken(reader.getUserId(), UserRole.USER, sessionId);
+        sessions.create(reader.getUserId(), token, jwt.generateRefreshToken(reader.getUserId(), UserRole.USER, sessionId));
+        try {
+            mvc.perform(head(path).header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+            mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.data.viewCount").value(0));
+            mvc.perform(get(path).header("Authorization", "Bearer " + token)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.viewCount").value(1));
+            mvc.perform(get(path).header("Authorization", "Bearer " + token)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.viewCount").value(1));
+            mvc.perform(get("/api/community/posts/" + second.getId()).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.viewCount").value(1));
+        } finally {
+            sessions.revokeSession(reader.getUserId(), sessionId);
+        }
     }
 
     @Test

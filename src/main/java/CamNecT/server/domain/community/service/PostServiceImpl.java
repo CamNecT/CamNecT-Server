@@ -15,7 +15,7 @@ import CamNecT.server.domain.community.repository.Comments.AcceptedCommentsRepos
 import CamNecT.server.domain.community.repository.Comments.CommentLikesRepository;
 import CamNecT.server.domain.community.repository.Comments.CommentsRepository;
 import CamNecT.server.domain.community.repository.Posts.*;
-import CamNecT.server.domain.users.repository.UserFollowRepository;
+import CamNecT.server.global.notification.service.FollowerPostDeliveryService;
 import CamNecT.server.global.point.model.PointEvent;
 import CamNecT.server.global.point.service.PointService;
 import CamNecT.server.domain.users.model.UserRole;
@@ -23,6 +23,7 @@ import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.global.common.auth.AccountAccessGuard;
+import CamNecT.server.global.common.view.ViewCountWindow;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.common.response.errorcode.bydomains.CommunityErrorCode;
@@ -46,8 +47,6 @@ import java.util.*;
 import java.util.stream.Collectors;
 import CamNecT.server.global.point.service.CommunityRewardService;
 import org.springframework.transaction.annotation.Isolation;
-import java.time.LocalDate;
-import java.time.ZoneId;
 
 @Slf4j
 @Service
@@ -65,6 +64,7 @@ public class PostServiceImpl implements PostService {
     private final BoardsRepository boardsRepository;
     private final PostsRepository postsRepository;
     private final PostStatsRepository postStatsRepository;
+    private final ViewCountWindow viewCountWindow;
     private final PostTagsRepository postTagsRepository;
 
 
@@ -78,7 +78,7 @@ public class PostServiceImpl implements PostService {
 
     private final TagRepository tagRepository;
     private final UserRepository userRepository;
-    private final UserFollowRepository followRepository;
+    private final FollowerPostDeliveryService followerDelivery;
     private final UploadTicketRepository uploadTicketRepository;
 
     private final PostAttachmentsService postAttachmentsService;
@@ -121,22 +121,7 @@ public class PostServiceImpl implements PostService {
 
         // 익명 게시글은 팔로워 알림만으로도 작성자가 역추적될 수 있으므로 발행하지 않는다.
         if (!saved.isAnonymous()) {
-            List<Long> followerIds = followRepository.findFollowerIdsByFollowingId(userId);
-
-            if (!followerIds.isEmpty()) {
-                String message = user.getName() + "님이 새 글을 게시했습니다.";
-
-                for (Long followerId : followerIds) {
-                    eventPublisher.publishEvent(SimpleNotifiableEvent.of(
-                            followerId,
-                            userId,
-                            NotificationType.FOLLOWING_POSTED,
-                            message,
-                            saved.getId(),
-                            null
-                    ));
-                }
-            }
+            followerDelivery.enqueue(saved.getId(), userId, user.getName() + "님이 새 글을 게시했습니다.");
         }
 
         return new CreatePostResponse(saved.getId());
@@ -289,7 +274,12 @@ public class PostServiceImpl implements PostService {
     @Transactional
     @Override
     public PostDetailResponse getDetail(Long userId, Long postId) {
+        return getDetail(userId, postId, true);
+    }
 
+    @Transactional
+    @Override
+    public PostDetailResponse getDetail(Long userId, Long postId, boolean countView) {
         Posts post = postsRepository.findByIdForRead(postId)
                 .orElseThrow(() -> new CustomException(CommunityErrorCode.POST_NOT_FOUND));
 
@@ -297,15 +287,13 @@ public class PostServiceImpl implements PostService {
 
         postAccessPolicy.requireGuestReadable(userId, post);
         PostStats stats;
-        if (userId == null || Objects.equals(userId, post.getUser().getUserId())) {
+        if (!countView || userId == null || Objects.equals(userId, post.getUser().getUserId())) {
             stats = postStatsRepository.findByPost_Id(postId)
                     .orElseThrow(() -> new CustomException(CommunityErrorCode.POST_STATS_NOT_FOUND));
         } else {
             stats = postStatsRepository.findByPostIdForUpdate(postId)
                     .orElseThrow(() -> new CustomException(CommunityErrorCode.POST_STATS_NOT_FOUND));
-            var day = LocalDate.now(ZoneId.of("Asia/Seoul"));
-            if (postStatsRepository.insertViewer(postId, userId, day) > 0
-                    || postStatsRepository.advanceViewDay(postId, userId, day) > 0) {
+            if (viewCountWindow.claim(ViewCountWindow.Target.POST, postId, userId)) {
                 stats.incView();
             }
         }
@@ -520,7 +508,7 @@ public class PostServiceImpl implements PostService {
             throw new CustomException(CommunityErrorCode.POST_NOT_PUBLISHED);
         }
 
-        if (!postAccessPolicy.isPaywallActive(post)) {
+        if (user.getRole() == UserRole.ADMIN || !postAccessPolicy.isPaywallActive(post)) {
             int bal = pointService.getBalance(user.getUserId());
             return new PurchasePostAccessResponse(postId, ContentAccessStatus.GRANTED, bal, true);
         }

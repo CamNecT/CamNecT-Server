@@ -337,7 +337,7 @@ class GifticonPurchaseServiceTest {
         when(userRepository.findById(1L)).thenReturn(Optional.of(
                 Users.builder().userId(1L).name("구매자").email(email)
                         .phoneNum("01012345678").phoneVerifiedAt(LocalDateTime.now()).build()));
-        when(productRepository.findById(10L)).thenReturn(Optional.of(
+        when(productRepository.findForPurchase(10L)).thenReturn(Optional.of(
                 GifticonProduct.builder().id(10L).pricePoints(1000).build()));
     }
 }

@@ -2,6 +2,7 @@ package CamNecT.server.domain.activity.service;
 
 import CamNecT.server.domain.activity.dto.ExternalActivityAttachmentDto;
 import CamNecT.server.domain.activity.dto.ExternalActivityDto;
+import CamNecT.server.global.common.view.ViewCountWindow;
 import CamNecT.server.domain.activity.dto.TeamRecruitmentDto;
 import CamNecT.server.domain.activity.dto.request.ActivityRequest;
 import CamNecT.server.domain.activity.dto.request.AdminActivityRequest;
@@ -61,6 +62,7 @@ public class ActivityService {
     private static final String DEFAULT_THUMB = "기본이미지";
 
     private final ExternalActivityRepository activityRepository;
+    private final ViewCountWindow viewCountWindow;
     private final ActivityCommentRepository activityCommentRepository;
     private final ActivityCommentLikeRepository activityCommentLikeRepository;
     private final ExternalActivityTagRepository activityTagRepository;
@@ -176,7 +178,8 @@ public class ActivityService {
         if (!StringUtils.hasText(request.thumbnailKey()) && !finalAttachmentKeysInOrder.isEmpty()) {
             String candidate = pickFirstImageKey(finalAttachmentKeysInOrder); // update에서 쓰던 그대로
             if (candidate != null) {
-                String copiedThumbKey = globalPresignMethods.copyToPrefix(candidate, finalThumbPrefix);
+                String copiedThumbKey = globalPresignMethods.copyActivityThumbnail(candidate, finalThumbPrefix,
+                        saved.getActivityId(), saved.getThumbnailKey());
                 saved.updateThumbnailKey(copiedThumbKey);
             }
         }
@@ -380,7 +383,8 @@ public class ActivityService {
                 }
                 if (candidateImageKey != null) {
                     // 첨부 -> 썸네일 경로로 복사
-                    String copiedThumbKey = globalPresignMethods.copyToPrefix(candidateImageKey, finalThumbPrefix);
+                    String copiedThumbKey = globalPresignMethods.copyActivityThumbnail(candidateImageKey, finalThumbPrefix,
+                            activity.getActivityId(), activity.getThumbnailKey());
                     activity.updateThumbnailKey(copiedThumbKey);
                 } else {
                     // 이미지 첨부가 없으면 기존 정책대로 기본썸네일
@@ -534,9 +538,11 @@ public class ActivityService {
     }
 
     @Transactional
-    public void recordView(Long activityId) {
-        if (activityRepository.incrementViews(activityId) == 0) {
-            throw new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND);
+    public void recordView(Long userId, Long activityId) {
+        activityRepository.findByIdForUpdate(activityId)
+                .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
+        if (viewCountWindow.claim(ViewCountWindow.Target.ACTIVITY, activityId, userId)) {
+            activityRepository.incrementViews(activityId);
         }
     }
 

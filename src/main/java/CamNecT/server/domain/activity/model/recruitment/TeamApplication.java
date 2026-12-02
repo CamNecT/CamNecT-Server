@@ -8,7 +8,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "team_applications")
+@Table(name = "team_applications", uniqueConstraints = @UniqueConstraint(name = "uk_team_app_recruit_user", columnNames = {"recruit_id", "user_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor

@@ -1,6 +1,7 @@
 package CamNecT.server.domain.community.controller;
 
 import CamNecT.server.global.common.auth.GuestReadable;
+import jakarta.servlet.http.HttpServletRequest;
 import CamNecT.server.domain.community.dto.request.CreatePostRequest;
 import CamNecT.server.domain.community.dto.request.UpdatePostRequest;
 import CamNecT.server.domain.community.dto.response.*;
@@ -156,7 +157,9 @@ public class PostController {
 
     @Operation(
             summary = "게시글 상세 조회",
-            description = "게시글의 상세 내용과 첨부파일 목록, 좋아요/북마크 여부 등을 조회합니다. 정보글은 무료이며 비회원도 열람할 수 있습니다. 질문글 상세는 로그인이 필요합니다. 회원은 채택 전까지 무료로 읽을 수 있고, 채택 후에도 상세 조회만으로 포인트가 차감되지는 않습니다. 비회원이 활성 회원의 비익명 정보글을 조회하면 작성자 정보에는 학과와 학번에서 추출한 4자리 입학연도만 포함됩니다."
+            description = "게시글의 상세 내용과 첨부파일 목록, 좋아요/북마크 여부 등을 조회합니다. "
+                    + "작성자 외 로그인 회원의 상세 GET은 계정별로 마지막 집계부터 24시간이 지난 후 조회수에 다시 반영합니다. "
+                    + "정보글은 무료이며 비회원도 열람할 수 있습니다. 질문글 상세는 로그인이 필요합니다. 회원은 채택 전까지 무료로 읽을 수 있고, 채택 후에도 상세 조회만으로 포인트가 차감되지는 않습니다. 비회원이 활성 회원의 비익명 정보글을 조회하면 작성자 정보에는 학과와 학번에서 추출한 4자리 입학연도만 포함됩니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
@@ -170,9 +173,10 @@ public class PostController {
     @GetMapping("/{postId}")
     public ApiResponse<PostDetailResponse> getDetail(
             @UserId Long userId,
-            @PathVariable @Positive Long postId
+            @PathVariable @Positive Long postId,
+            HttpServletRequest request
     ) {
-        return ApiResponse.success(postService.getDetail(userId, postId));
+        return ApiResponse.success(postService.getDetail(userId, postId, "GET".equals(request.getMethod())));
     }
 
     //좋아요

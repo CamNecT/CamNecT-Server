@@ -25,8 +25,7 @@ public class DocumentVerificationMailListener {
                     e.reason()
             );
         } catch (CustomException ex) {
-            log.warn("[mail] document verification result delivery failed. decision={}, email={}",
-                    e.decision(), e.toEmail(), ex);
+            log.warn("[mail] document review notification failed. code={}", ex.getErrorCode().getCode());
         }
     }
 }

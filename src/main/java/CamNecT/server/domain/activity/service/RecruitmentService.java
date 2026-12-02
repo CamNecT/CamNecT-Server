@@ -4,6 +4,7 @@ import CamNecT.server.domain.activity.dto.request.RecruitmentApplyRequest;
 import CamNecT.server.domain.activity.dto.request.RecruitmentRequest;
 import CamNecT.server.domain.activity.dto.response.RecruitmentDetailResponse;
 import CamNecT.server.domain.activity.model.enums.ActivityCategory;
+import CamNecT.server.domain.activity.model.enums.ApplicationStatus;
 import CamNecT.server.domain.activity.model.enums.RecruitStatus;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.recruitment.RecruitmentBookmark;
@@ -13,6 +14,7 @@ import CamNecT.server.domain.activity.repository.external_activity.ExternalActiv
 import CamNecT.server.domain.activity.repository.recruitment.RecruitmentBookmarkRepository;
 import CamNecT.server.domain.activity.repository.recruitment.TeamApplicationRepository;
 import CamNecT.server.domain.activity.repository.recruitment.TeamRecruitmentRepository;
+import CamNecT.server.global.common.view.ViewCountWindow;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.repository.ChatRequestRepository;
 import CamNecT.server.domain.community.dto.AuthorDto;
@@ -38,6 +40,8 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -51,6 +55,7 @@ public class RecruitmentService {
 
 
     private final TeamRecruitmentRepository recruitmentRepository;
+    private final ViewCountWindow viewCountWindow;
     private final ExternalActivityRepository activityRepository;
     private final RecruitmentBookmarkRepository bookmarkRepository;
     private final TeamApplicationRepository teamApplicationRepository;
@@ -61,10 +66,14 @@ public class RecruitmentService {
     private final ApplicationEventPublisher eventPublisher;
     private final AuthorAssembler authorAssembler;
 
+    private static boolean deadlinePassed(LocalDate deadline) {
+        return deadline == null || deadline.isBefore(LocalDate.now(ZoneId.of("Asia/Seoul")));
+    }
+
     @Transactional
     public TeamRecruitment createRecruitment(Long userId, RecruitmentRequest request) {
         accountAccessGuard.requireAccessibleForUpdate(userId);
-        if (request == null || request.activityId() == null) {
+        if (request == null || request.activityId() == null || deadlinePassed(request.recruitDeadline())) {
             throw new CustomException(ErrorCode.BAD_REQUEST);
         }
 
@@ -94,7 +103,8 @@ public class RecruitmentService {
         requireAuthenticatedUser(currentUserId);
 
         //모집글 조회
-        TeamRecruitment recruitment = recruitmentRepository.findById(recruitmentId)
+        TeamRecruitment recruitment = (countView ? recruitmentRepository.findByIdForUpdate(recruitmentId)
+                : recruitmentRepository.findById(recruitmentId))
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.RECRUITMENT_NOT_FOUND));
         // 글쓴이 프로필
         AuthorDto author = authorAssembler
@@ -108,7 +118,7 @@ public class RecruitmentService {
         boolean isBookmarked = bookmarkRepository.existsByUserIdAndRecruitId(currentUserId, recruitmentId);
         boolean isMine = recruitment.getUserId().equals(currentUserId);
 
-        if (countView) {
+        if (countView && viewCountWindow.claim(ViewCountWindow.Target.RECRUITMENT, recruitmentId, currentUserId)) {
             recruitmentRepository.incrementViews(recruitmentId);
             entityManager.refresh(recruitment);
         }
@@ -139,6 +149,9 @@ public class RecruitmentService {
         }
 
         // 4. 수정 적용
+        if (!Objects.equals(request.recruitDeadline(), recruitment.getRecruitDeadline()) && deadlinePassed(request.recruitDeadline())) {
+            throw new CustomException(ErrorCode.BAD_REQUEST);
+        }
         recruitment.update(request);
     }
 
@@ -198,7 +211,8 @@ public class RecruitmentService {
         }
 
         //요청 가능 상태인지 확인
-        if (recruitment.getRecruitStatus() == RecruitStatus.CLOSED)
+        if (recruitment.getRecruitStatus() == RecruitStatus.CLOSED
+                || deadlinePassed(recruitment.getRecruitDeadline()))
             throw new CustomException(ActivityErrorCode.RECRUITMENT_CLOSED);
 
         //신청 객체 생성 및 저장
@@ -283,7 +297,7 @@ public class RecruitmentService {
                 ChatRequest.RequestStatus.WAITING
         );
 
-        targets.forEach(ChatRequest::reject);
+        rejectPendingApplications(targets);
     }
 
     /**
@@ -333,11 +347,14 @@ public class RecruitmentService {
         if (recruitments.isEmpty()) return;
         List<Long> ids = recruitments.stream().map(TeamRecruitment::getRecruitId).toList();
         List<ChatRequest> waiting = chatRequestRepository.findWaitingTeamRequestsForUpdate(ids);
-        if (!waiting.isEmpty()) {
-            teamApplicationRepository.rejectApplicationsForRequests(waiting.stream().map(ChatRequest::getId).toList());
-            waiting.forEach(ChatRequest::reject);
-        }
+        rejectPendingApplications(waiting);
         recruitments.forEach(TeamRecruitment::hideForModeration);
+    }
+
+    private void rejectPendingApplications(List<ChatRequest> waiting) {
+        if (waiting.isEmpty()) return;
+        teamApplicationRepository.decideForRequests(waiting.stream().map(ChatRequest::getId).toList(), ApplicationStatus.REJECTED);
+        waiting.forEach(ChatRequest::reject);
     }
 
     private void deleteLockedRecruitment(TeamRecruitment recruitment) {

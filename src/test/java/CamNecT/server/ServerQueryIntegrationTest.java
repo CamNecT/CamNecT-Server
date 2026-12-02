@@ -6,6 +6,7 @@ import CamNecT.server.domain.activity.model.enums.ActivityCategory;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.recruitment.TeamRecruitment;
 import CamNecT.server.domain.activity.repository.recruitment.TeamRecruitmentRepository;
+import CamNecT.server.domain.alumni.service.AlumniService;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.model.ChatRoom;
 import CamNecT.server.domain.chat.repository.ChatRepository;
@@ -13,6 +14,10 @@ import CamNecT.server.domain.community.model.Boards;
 import CamNecT.server.domain.community.model.Comments.CommentLikes;
 import CamNecT.server.domain.community.model.Comments.Comments;
 import CamNecT.server.domain.community.model.Posts.Posts;
+import CamNecT.server.domain.community.model.Posts.PostStats;
+import CamNecT.server.domain.community.service.PostService;
+import CamNecT.server.domain.activity.service.ActivityService;
+import CamNecT.server.domain.activity.service.RecruitmentService;
 import CamNecT.server.domain.community.model.enums.BoardCode;
 import CamNecT.server.domain.community.model.enums.CommentStatus;
 import CamNecT.server.domain.community.repository.Comments.CommentLikesRepository;
@@ -22,10 +27,13 @@ import CamNecT.server.domain.report.model.ReportCase;
 import CamNecT.server.domain.report.model.TargetType;
 import CamNecT.server.domain.report.repository.ReportCaseRepository;
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.model.UserProfile;
+import CamNecT.server.domain.users.model.UserStatus;
 import jakarta.persistence.EntityManager;
 import org.hibernate.BaseSessionEventListener;
 import org.hibernate.Session;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,11 +44,19 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -57,6 +73,11 @@ class ServerQueryIntegrationTest {
     @Autowired CommentLikesRepository likes;
     @Autowired BoardsRepository boards;
     @Autowired ReportCaseRepository reports;
+    @Autowired AlumniService alumni;
+    @Autowired ActivityService activities;
+    @Autowired RecruitmentService recruitmentDetails;
+    @Autowired PostService posts;
+    @Autowired TransactionTemplate transactions;
 
     @DynamicPropertySource
     static void useDisposableMysqlInCi(DynamicPropertyRegistry properties) {
@@ -72,6 +93,149 @@ class ServerQueryIntegrationTest {
         var user = Users.builder().username(UUID.randomUUID().toString()).name(name).passwordHash("fixture").build();
         em.persist(user);
         return user;
+    }
+
+    private record ViewTargets(long owner, long reader, long post, long activity, long recruitment) {}
+
+    private ViewTargets createViewTargets() {
+        var owner = user("작성자");
+        var reader = user("조회자");
+        owner.changeStatus(UserStatus.ACTIVE);
+        reader.changeStatus(UserStatus.ACTIVE);
+        var board = boards.findByCode(BoardCode.INFO).orElseGet(() -> boards.save(Boards.of(BoardCode.INFO, "정보")));
+        var post = Posts.create(board, owner, "중복 조회", "본문", true);
+        em.persist(post);
+        em.persist(PostStats.init(post));
+        var activity = ExternalActivity.builder().user(owner).category(ActivityCategory.EXTERNAL).title("공고").build();
+        em.persist(activity);
+        var recruitment = TeamRecruitment.builder().userId(owner.getUserId()).activityId(activity.getActivityId())
+                .title("모집").content("내용").recruitDeadline(LocalDate.now().plusDays(1)).build();
+        em.persist(recruitment);
+        em.flush();
+        return new ViewTargets(owner.getUserId(), reader.getUserId(), post.getId(), activity.getActivityId(),
+                recruitment.getRecruitId());
+    }
+
+    private void readAll(ViewTargets targets) {
+        posts.getDetail(targets.reader(), targets.post());
+        activities.recordView(targets.reader(), targets.activity());
+        recruitmentDetails.getRecruitmentDetail(targets.reader(), targets.recruitment(), true);
+    }
+
+    private void assertViewTotals(ViewTargets targets, long expected) {
+        assertThat(jdbc.queryForObject("SELECT view_count FROM post_stats WHERE post_id=?", Long.class,
+                targets.post())).isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT hot_score FROM post_stats WHERE post_id=?", Long.class,
+                targets.post())).isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT view_count FROM external_activities WHERE activity_id=?", Long.class,
+                targets.activity())).isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT view_count FROM team_recruitments WHERE recruit_id=?", Long.class,
+                targets.recruitment())).isEqualTo(expected);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void rolledBackViewsCanBeRetriedAndConcurrentFirstReadsCountOnceForEachTarget() throws Exception {
+        ViewTargets targets = transactions.execute(status -> createViewTargets());
+        try {
+            transactions.executeWithoutResult(status -> {
+                readAll(targets);
+                em.flush();
+                assertViewTotals(targets, 1);
+                status.setRollbackOnly();
+            });
+            assertViewTotals(targets, 0);
+            int readers = 4;
+            var start = new CyclicBarrier(readers);
+            try (var pool = Executors.newFixedThreadPool(readers)) {
+                List<Future<Void>> reads = new ArrayList<>();
+                for (int i = 0; i < readers; i++) {
+                    reads.add(pool.submit(() -> {
+                        start.await(10, TimeUnit.SECONDS);
+                        posts.getDetail(targets.reader(), targets.post());
+                        start.await(10, TimeUnit.SECONDS);
+                        activities.recordView(targets.reader(), targets.activity());
+                        start.await(10, TimeUnit.SECONDS);
+                        recruitmentDetails.getRecruitmentDetail(targets.reader(), targets.recruitment(), true);
+                        return null;
+                    }));
+                }
+                for (var read : reads) read.get(30, TimeUnit.SECONDS);
+            }
+            assertViewTotals(targets, 1);
+        } finally {
+            transactions.executeWithoutResult(status -> {
+                jdbc.update("DELETE FROM post_viewers WHERE post_id=?", targets.post());
+                jdbc.update("DELETE FROM activity_viewers WHERE activity_id=?", targets.activity());
+                jdbc.update("DELETE FROM recruitment_viewers WHERE recruit_id=?", targets.recruitment());
+                jdbc.update("DELETE FROM post_stats WHERE post_id=?", targets.post());
+                jdbc.update("DELETE FROM posts WHERE post_id=?", targets.post());
+                jdbc.update("DELETE FROM team_recruitments WHERE recruit_id=?", targets.recruitment());
+                jdbc.update("DELETE FROM external_activities WHERE activity_id=?", targets.activity());
+                jdbc.update("DELETE FROM users WHERE user_id IN (?,?)", targets.owner(), targets.reader());
+            });
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "QUERY_TEST_MYSQL_URL", matches = ".+")
+    void seoulMidnightDoesNotReopenTheWindowAndRepeatsDoNotExtendIt() {
+        ViewTargets targets = createViewTargets();
+        long start = Instant.parse("2026-12-02T14:59:59Z").getEpochSecond();
+        String originalZone = jdbc.queryForObject("SELECT @@session.time_zone", String.class);
+        try {
+            jdbc.execute("SET SESSION time_zone = '+09:00'");
+            jdbc.execute("SET SESSION timestamp = " + start + ".125001");
+            readAll(targets);
+            em.flush();
+            assertViewTotals(targets, 1);
+            assertThat(jdbc.queryForObject("SELECT last_counted_at FROM post_viewers WHERE post_id=? AND user_id=?",
+                    LocalDateTime.class, targets.post(), targets.reader()))
+                    .isEqualTo(LocalDateTime.parse("2026-12-02T14:59:59.125001"));
+            jdbc.execute("SET SESSION time_zone = '-04:00'");
+            long nextWindow = start + 86_400;
+            for (String instant : List.of(Long.toString(start + 1), nextWindow + ".125000")) {
+                jdbc.execute("SET SESSION timestamp = " + instant);
+                readAll(targets);
+                em.flush();
+                assertViewTotals(targets, 1);
+            }
+            jdbc.execute("SET SESSION timestamp = " + nextWindow + ".125001");
+            readAll(targets);
+            em.flush();
+            assertViewTotals(targets, 2);
+        } finally {
+            jdbc.execute("SET SESSION timestamp = 0");
+            jdbc.update("SET SESSION time_zone = ?", originalZone);
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "QUERY_TEST_MYSQL_URL", matches = ".+")
+    void dateOnlyReceiptsWrittenByAnOlderServerKeepProtectingTheCounter() {
+        ViewTargets targets = createViewTargets();
+        jdbc.update("UPDATE post_stats SET view_count=18, hot_score=18 WHERE post_id=?", targets.post());
+        em.clear();
+        jdbc.update("INSERT INTO post_viewers (post_id,user_id,last_viewed_on) VALUES (?,?,'2026-12-02')",
+                targets.post(), targets.reader());
+        try {
+            long endOfNextDay = Instant.parse("2026-12-03T14:59:59Z").getEpochSecond();
+            jdbc.execute("SET SESSION timestamp = " + endOfNextDay);
+            assertThat(posts.getDetail(targets.reader(), targets.post()).viewCount()).isEqualTo(18);
+            jdbc.execute("SET SESSION timestamp = " + (endOfNextDay + 1));
+            assertThat(posts.getDetail(targets.reader(), targets.post()).viewCount()).isEqualTo(19);
+
+            // An older release can also advance the legacy date while retaining our previous precise timestamp.
+            jdbc.update("UPDATE post_viewers SET last_viewed_on='2026-12-05' WHERE post_id=? AND user_id=?",
+                    targets.post(), targets.reader());
+            long endOfFollowingDay = Instant.parse("2026-12-06T14:59:59Z").getEpochSecond();
+            jdbc.execute("SET SESSION timestamp = " + endOfFollowingDay);
+            assertThat(posts.getDetail(targets.reader(), targets.post()).viewCount()).isEqualTo(19);
+            jdbc.execute("SET SESSION timestamp = " + (endOfFollowingDay + 1));
+            assertThat(posts.getDetail(targets.reader(), targets.post()).viewCount()).isEqualTo(20);
+        } finally {
+            jdbc.execute("SET SESSION timestamp = 0");
+        }
     }
 
     private ChatRoom room(Users sender, Users receiver) {
@@ -184,6 +348,28 @@ class ServerQueryIntegrationTest {
     private static class Statements extends BaseSessionEventListener {
         int prepared;
         @Override public void jdbcPrepareStatementStart() { prepared++; }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 20})
+    void alumniSearchFetchesProfilesAndUsersTogether(int size) {
+        var viewer = user("조회자");
+        viewer.changeStatus(UserStatus.ACTIVE);
+        String searchName = "동문-" + UUID.randomUUID();
+        for (int i = 0; i < size; i++) {
+            var alumnus = user(searchName + "-" + i);
+            alumnus.changeStatus(UserStatus.ACTIVE);
+            em.persist(UserProfile.builder().user(alumnus).build());
+        }
+        Long viewerId = viewer.getUserId();
+        em.flush();
+        em.clear();
+
+        Statements statements = new Statements();
+        em.unwrap(Session.class).addEventListeners(statements);
+        var results = alumni.searchAlumni(viewerId, searchName, List.of(), PageRequest.of(0, size));
+        assertThat(results.getContent()).hasSize(size);
+        assertThat(statements.prepared).isLessThanOrEqualTo(7);
     }
 
     @ParameterizedTest

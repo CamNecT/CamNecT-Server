@@ -19,6 +19,7 @@ import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserFollowRepository;
 import CamNecT.server.domain.users.repository.UserRepository;
+import CamNecT.server.domain.portfolio.repository.PortfolioRepository;
 import CamNecT.server.domain.users.repository.UserTagMapRepository;
 import CamNecT.server.domain.verification.document.model.DocumentVerificationSubmission;
 import CamNecT.server.domain.verification.document.repository.DocumentVerificationSubmissionRepository;
@@ -45,6 +46,7 @@ import java.util.Set;
 public class LoginService {
 
     private final UserRepository userRepository;
+    private final PortfolioRepository portfolios;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final JwtFacade jwtFacade;
@@ -162,6 +164,7 @@ public class LoginService {
         }
 
         String profileImageKey = userProfileRepository.findProfileImageKeyByUserId(userId).orElse(null);
+        portfolios.hidePublicProjects(userId);
         certificateRepository.deleteByUser_UserId(userId);
         educationRepository.deleteByUser_UserId(userId);
         experienceRepository.deleteByUser_UserId(userId);
