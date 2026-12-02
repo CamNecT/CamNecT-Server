@@ -22,6 +22,8 @@ import java.time.Clock;
 import static org.assertj.core.api.Assertions.*;
 
 @DataJpaTest(showSql = false)
+@org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase(
+        replace = org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase.Replace.NONE)
 @Import(QuerydslConfig.class)
 @ActiveProfiles("test")
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
