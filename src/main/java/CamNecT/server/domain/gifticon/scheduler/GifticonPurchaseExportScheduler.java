@@ -34,6 +34,7 @@ public class GifticonPurchaseExportScheduler {
 
     @Scheduled(cron = "${app.gifticon.export-retry-cron:0 */10 * * * *}")
     public void retryDueBatches() {
+        deliveryService.reportStaleSubmissions();
         for (Long batchId : deliveryService.findDueReadyBatchIds()) {
             deliverSafely(batchId);
         }

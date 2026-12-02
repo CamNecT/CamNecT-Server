@@ -32,6 +32,36 @@ class GifticonExportConfirmationIntegrationTest {
     @Autowired GifticonExportBatchRepository batches;
     @Autowired PlatformTransactionManager manager;
 
+    @Autowired org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ACCEPTED", "NOT_SENT"})
+    void reconciliationOnlyChangesTheObservedAttemptOnce(String verdict) throws Exception {
+        LocalDateTime attempt = LocalDateTime.now().minusHours(2).withNano(0);
+        var batch = GifticonExportBatch.builder().exportedAt(attempt)
+                .fileName("observed.xlsx").filePath("observed.xlsx").itemCount(1).build();
+        batch.beginSubmission(attempt);
+        Long id = batches.saveAndFlush(batch).getId();
+        try {
+            var args = new java.util.HashMap<String, Object>();
+            args.put("batch_id", id);
+            args.put("last_attempt_at", attempt);
+            args.put("attempt_count", 2);
+            args.put("verdict", verdict);
+            String sql = java.nio.file.Files.readString(java.nio.file.Path.of("ops/gifticon/reconcile-delivery.sql"))
+                    .replace('@', ':');
+            assertThat(jdbc.update(sql, args)).isZero();
+            args.put("attempt_count", 1);
+            assertThat(jdbc.update(sql, args)).isOne();
+            assertThat(jdbc.update(sql, args)).isZero();
+            var resolved = batches.findById(id).orElseThrow();
+            assertThat(resolved.getDeliveryStatus()).isEqualTo("ACCEPTED".equals(verdict)
+                    ? GifticonExportDeliveryStatus.SUBMITTED : GifticonExportDeliveryStatus.READY);
+        } finally {
+            batches.deleteById(id);
+        }
+    }
+
     @Test
     void finalizationRollbackNeverResubmitsAcceptedMail() {
         var purchases = mock(GifticonPurchaseRepository.class);

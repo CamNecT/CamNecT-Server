@@ -48,6 +48,15 @@ public class GifticonExportDeliveryService {
         );
     }
 
+    @Transactional(readOnly = true)
+    public void reportStaleSubmissions() {
+        var stale = batchRepository.findStaleBatchIds(GifticonExportDeliveryStatus.SENDING,
+                LocalDateTime.now(clock).minusHours(1), PageRequest.of(0, DUE_BATCH_LIMIT));
+        if (!stale.isEmpty()) {
+            log.error("GIFTICON_EXPORT_RECONCILIATION_REQUIRED batchIds={}", stale);
+        }
+    }
+
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DeliveryOutcome deliverBatch(Long batchId) {
         Preparation preparation = transaction.execute(status -> prepare(batchId));
