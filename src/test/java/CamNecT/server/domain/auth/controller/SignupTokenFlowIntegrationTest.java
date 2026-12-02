@@ -33,6 +33,7 @@ import CamNecT.server.global.jwt.model.TokenType;
 import CamNecT.server.global.jwt.util.JwtUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -94,6 +95,7 @@ class SignupTokenFlowIntegrationTest {
             "{\"contentType\":\"image/png\",\"size\":100,\"originalFilename\":\"profile.png\"}";
 
     @Autowired MockMvc mockMvc;
+    @Autowired EntityManager entityManager;
     @Autowired ObjectMapper objectMapper;
     @Autowired UserRepository users;
     @Autowired UserProfileRepository profiles;
@@ -526,6 +528,69 @@ class SignupTokenFlowIntegrationTest {
         return tags.saveAndFlush(Tag.builder().name("Test tag").category(category).build());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"omitted", "null", "012345678"})
+    void optionalStudentNumberBelongsToTheSubmission(String input) throws Exception {
+        Users applicant = user(UserStatus.ADMIN_PENDING);
+        String token = bearer(tempToken(applicant));
+        String base = "/api/verification/documents";
+        when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
+                HeadObjectResponse.builder().eTag("\"upload\"").contentType("image/png").contentLength(100L).build());
+        String presign = mockMvc.perform(post(base + "/uploads/presign").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(IMAGE_REQUEST))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var body = objectMapper.createObjectNode()
+                .put("docType", "ENROLLMENT_CERTIFICATE")
+                .put("documentKey", objectMapper.readTree(presign).required("fileKey").textValue());
+        String expected = null;
+        if ("null".equals(input)) {
+            body.putNull("studentNo");
+        } else if (!"omitted".equals(input)) {
+            expected = input;
+            body.put("studentNo", input);
+        }
+        String submitted = mockMvc.perform(post(base).header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.toString()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long id = objectMapper.readTree(submitted).required("submissionId").longValue();
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(documentVerification.mySubmissionDetail(applicant.getUserId(), id).studentNo()).isEqualTo(expected);
+        var review = adminVerification.get(id);
+        assertThat(review.submittedStudentNo()).isEqualTo(expected);
+        assertThat(review.studentNo()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "12345678", "1234567890", "12345678A", " 123456789", "１２３４５６７８９"})
+    void invalidStudentNumberReturnsValidationErrorBeforeUsingTheUpload(String number) throws Exception {
+        String token = bearer(tempToken(user(UserStatus.ADMIN_PENDING)));
+        String body = objectMapper.writeValueAsString(Map.of("docType", "ENROLLMENT_CERTIFICATE",
+                "documentKey", "unused-key", "studentNo", number));
+        mockMvc.perform(post("/api/verification/documents").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(40000));
+        verifyNoInteractions(s3);
+    }
+
+    @Test
+    void withdrawalClearsStudentNumbersFromAllOfTheMembersSubmissions() throws Exception {
+        Users departing = user(UserStatus.ACTIVE);
+        Users other = user(UserStatus.ADMIN_PENDING);
+        var approved = submission(departing, VerificationStatus.APPROVED, "012345678");
+        var rejected = submission(departing, VerificationStatus.REJECTED, "012345679");
+        var unrelated = submission(other, VerificationStatus.PENDING, "112345678");
+        String token = login(departing).required("accessToken").textValue();
+        mockMvc.perform(delete("/api/auth/me").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"password1\"}"))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(submissions.findById(approved.getId()).orElseThrow().getSubmittedStudentNo()).isNull();
+        assertThat(submissions.findById(rejected.getId()).orElseThrow().getSubmittedStudentNo()).isNull();
+        assertThat(submissions.findById(unrelated.getId()).orElseThrow().getSubmittedStudentNo()).isEqualTo("112345678");
+    }
+
     private Users user(UserStatus state) {
         return new TransactionTemplate(transactionManager).execute(tx -> {
             String username = "signup-" + UUID.randomUUID().toString().substring(0, 8);
@@ -541,7 +606,12 @@ class SignupTokenFlowIntegrationTest {
     }
 
     private DocumentVerificationSubmission submission(Users user, VerificationStatus state) {
+        return submission(user, state, null);
+    }
+
+    private DocumentVerificationSubmission submission(Users user, VerificationStatus state, String studentNo) {
         return submissions.saveAndFlush(DocumentVerificationSubmission.builder().userId(user.getUserId())
+                .submittedStudentNo(studentNo)
                 .docType(DocumentType.ENROLLMENT_CERTIFICATE).status(state).submittedAt(LocalDateTime.now())
                 .storageKey("test/document").originalFilename("document.pdf").contentType("application/pdf")
                 .size(10L).uploadedAt(LocalDateTime.now()).build());

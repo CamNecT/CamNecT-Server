@@ -85,6 +85,10 @@ public class Users {
 
 
 
+    @JsonIgnore
+    @Column(name = "last_access_at", updatable = false)
+    private LocalDateTime lastAccessAt;
+
     public void changeStatus(UserStatus newStatus) {
         this.status = newStatus;
     }

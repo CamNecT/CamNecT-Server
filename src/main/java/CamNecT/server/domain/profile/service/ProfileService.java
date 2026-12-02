@@ -172,7 +172,8 @@ public class ProfileService {
                 educationResponses,
                 experienceList,
                 certificateList,
-                tags
+                tags,
+                user.getLastAccessAt()
         );
     }
 
