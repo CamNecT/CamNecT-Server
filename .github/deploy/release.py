@@ -1,0 +1,134 @@
+"""Switch a Compose release and restore the running image and configuration on failure."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+
+COMPOSE = "docker-compose.prod.yml"
+FILES = (COMPOSE, "tag-suggestions/worker.py", "tag-suggestions/image_worker.py")
+READER = "/etc/camnect/readers/camnect-v1.3.1.zip"
+CHECKSUM = "a988b4c1209582541db1df0bcc18c2c5fcf334440aa00dc21a9b83e02762f4b9"
+
+
+def run(*cmd, env=None, output=False):
+    return subprocess.run(cmd, env=env, check=True, text=True,
+                          stdout=subprocess.PIPE if output else None).stdout
+
+
+def compose(env, *args, output=False):
+    cli = ["docker-compose"] if shutil.which("docker-compose") else ["docker", "compose"]
+    return run(*cli, "-f", COMPOSE, *args, env=env, output=output)
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def install(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as temporary:
+        temp = Path(temporary.name)
+    try:
+        shutil.copy2(source, temp)
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def wait_for(check, attempts):
+    for attempt in range(attempts):
+        try:
+            check()
+            return
+        except (OSError, subprocess.CalledProcessError):
+            if attempt + 1 == attempts:
+                raise
+            time.sleep(2)
+
+
+def ready(env, address):
+    for name in ("tag-reader", "tag-image-reader"):
+        if name == "tag-image-reader" and not env.get("COMPOSE_PROFILES"):
+            continue
+        container = compose(env, "ps", "-q", name, output=True).strip()
+        if not container:
+            raise RuntimeError("Missing worker: " + name)
+        wait_for(lambda: run("docker", "exec", container, "python", "-Ic",
+                             "from urllib.request import urlopen; "
+                             "urlopen('http://127.0.0.1:8081/ready', timeout=3).close()"), 25)
+    wait_for(lambda: urlopen(address, timeout=3).close(), 60)
+
+
+def release(stage):
+    if not Path(".env.prod").is_file() or digest(READER) != CHECKSUM:
+        raise RuntimeError("Production environment or private reader package failed preflight")
+    for name in FILES:
+        if not (stage / name).is_file():
+            raise RuntimeError("Incomplete release: " + name)
+    env = os.environ.copy()
+    app = json.loads(run("docker", "inspect", "camnect-server", output=True))[0]
+    if not app["State"]["Running"]:
+        raise RuntimeError("Recovery requires a running previous app")
+    previous = dict(env)
+    previous["CAMNECT_SERVER_IMAGE"] = "camnect-release-rollback:" + app["Image"].split(":")[-1]
+    run("docker", "image", "tag", app["Image"], previous["CAMNECT_SERVER_IMAGE"])
+    last_file = Path(".camnect-release.json")
+    if last_file.exists():
+        previous.update(json.loads(last_file.read_text()))
+    else:
+        previous["CAMNECT_TAG_WORKER_SHA"] = digest("tag-suggestions/worker.py")
+    previous_image = compose(previous, "--profile", "image-suggestions", "ps", "-q",
+                             "tag-image-reader", output=True).strip()
+    previous["COMPOSE_PROFILES"] = "image-suggestions" if previous_image else ""
+    env["COMPOSE_PROFILES"] = previous["COMPOSE_PROFILES"]
+    env["CAMNECT_TAG_WORKER_SHA"] = digest(stage / "tag-suggestions/worker.py")
+    base = "http://127.0.0.1:"
+    health = base + "8082/actuator/health/readiness"
+    old_health = health if app["NetworkSettings"]["Ports"].get("8082/tcp") else base + "8080/api/activity?size=1"
+    snapshot = Path(tempfile.mkdtemp(prefix=".release-backup-", dir="."))
+    for name in FILES:
+        if Path(name).is_file():
+            install(Path(name), snapshot / name)
+    switched = False
+    try:
+        for name in FILES:
+            install(stage / name, Path(name))
+        run("python3", str(stage / ".github/deploy/check-phone-deployment.py"),
+            "--compose", COMPOSE, "--check-network", env=env)
+        compose(env, "pull", "app", "tag-reader")
+        switched = True
+        compose(env, "up", "-d", "--remove-orphans")
+        if not env["COMPOSE_PROFILES"] and previous_image:
+            compose(env, "--profile", "image-suggestions", "stop", "tag-image-reader")
+        ready(env, health)
+        manifest = snapshot / "new-release.json"
+        manifest.write_text(json.dumps({key: env[key] for key in env if key in RELEASE_SETTINGS}))
+        install(manifest, last_file)
+    except BaseException:
+        print("Release failed. Restoring configuration from " + str(snapshot), file=sys.stderr)
+        for name in FILES:
+            if (snapshot / name).exists():
+                install(snapshot / name, Path(name))
+            else:
+                Path(name).unlink(missing_ok=True)
+        if switched:
+            compose(previous, "up", "-d", "--remove-orphans")
+            if not previous_image and env["COMPOSE_PROFILES"]:
+                compose(env, "--profile", "image-suggestions", "stop", "tag-image-reader")
+            ready(previous, old_health)
+        raise
+    else:
+        shutil.rmtree(snapshot)
+
+
+RELEASE_SETTINGS = {"CAMNECT_TAG_WORKER_SHA", "COMPOSE_PROFILES"}
+
+
+if __name__ == "__main__":
+    release(Path(sys.argv[1]))

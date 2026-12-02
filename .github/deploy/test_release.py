@@ -1,0 +1,49 @@
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import release
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_failed_readiness_restores_previous_files_and_pinned_image(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            stage = Path("incoming/test")
+            Path(".env.prod").touch()
+            for name in release.FILES:
+                source = stage / name
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text("new")
+            for name in release.FILES[:2]:
+                target = Path(name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("old")
+            Path("reader").write_text("package")
+            app = {"State": {"Running": True}, "Image": "sha256:old",
+                   "NetworkSettings": {"Ports": {}}}
+            switches = []
+
+            def compose(env, *args, output=False):
+                if "ps" in args:
+                    return ""
+                if "up" in args:
+                    switches.append((Path(release.COMPOSE).read_text(), env["CAMNECT_SERVER_IMAGE"]))
+
+            with (patch.object(release, "READER", "reader"),
+                  patch.object(release, "CHECKSUM", release.digest("reader")),
+                  patch.object(release, "run", return_value=json.dumps([app])),
+                  patch.object(release, "compose", side_effect=compose),
+                  patch.dict(os.environ, {"CAMNECT_SERVER_IMAGE": "new@sha256:abc"}),
+                  patch.object(release, "ready", side_effect=[RuntimeError("unready"), None]) as ready,
+                  contextlib.redirect_stderr(io.StringIO())):
+                with self.assertRaisesRegex(RuntimeError, "unready"):
+                    release.release(stage)
+            self.assertEqual(switches, [("new", "new@sha256:abc"), ("old", "camnect-release-rollback:old")])
+            self.assertIn("8080/api/activity", ready.call_args.args[1])
+            self.assertEqual(Path(release.FILES[1]).read_text(), "old")
+            self.assertFalse(Path(release.FILES[2]).exists())
