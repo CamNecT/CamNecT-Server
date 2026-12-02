@@ -26,6 +26,7 @@ import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.global.notification.service.FollowerPostDeliveryService;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.global.common.auth.AccountAccessGuard;
+import CamNecT.server.global.common.view.ViewCountWindow;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.common.response.errorcode.bydomains.CommunityErrorCode;
@@ -61,6 +62,7 @@ class PostServiceImplTest {
     @Mock BoardsRepository boardsRepository;
     @Mock PostsRepository postsRepository;
     @Mock PostStatsRepository postStatsRepository;
+    @Mock ViewCountWindow viewCountWindow;
     @Mock PostTagsRepository postTagsRepository;
     @Mock PostLikesRepository postLikesRepository;
     @Mock AcceptedCommentsRepository acceptedCommentsRepository;
@@ -207,7 +209,7 @@ class PostServiceImplTest {
         PostStats stats = PostStats.init(post);
 
         when(postsRepository.findByIdForRead(10L)).thenReturn(Optional.of(post));
-        when(postStatsRepository.insertViewer(eq(10L), anyLong(), any())).thenReturn(1);
+        when(viewCountWindow.claim(ViewCountWindow.Target.POST, 10L, 2L)).thenReturn(true);
         when(postStatsRepository.findByPostIdForUpdate(10L)).thenReturn(Optional.of(stats));
         when(postTagsRepository.findByPost_Id(10L)).thenReturn(List.of());
         when(acceptedCommentsRepository.findByPost_Id(10L)).thenReturn(Optional.empty());
@@ -243,7 +245,7 @@ class PostServiceImplTest {
         AcceptedComments accepted = AcceptedComments.of(post, acceptedComment, 1L);
 
         when(postsRepository.findByIdForRead(10L)).thenReturn(Optional.of(post));
-        when(postStatsRepository.insertViewer(eq(10L), anyLong(), any())).thenReturn(1);
+        when(viewCountWindow.claim(ViewCountWindow.Target.POST, 10L, 99L)).thenReturn(true);
         when(postStatsRepository.findByPostIdForUpdate(10L)).thenReturn(Optional.of(stats));
         when(postTagsRepository.findByPost_Id(10L)).thenReturn(List.of());
         when(acceptedCommentsRepository.findByPost_Id(10L)).thenReturn(Optional.of(accepted));

@@ -206,7 +206,7 @@ class ActivityDetailViewIntegrationTest {
     }
 
     @Test
-    void activityCountsExplicitViewsAndRecruitmentCountsDetailGets() throws Exception {
+    void activityAndRecruitmentCountOneViewPerMemberDespiteRetries() throws Exception {
         Users author = Users.builder().username(UUID.randomUUID().toString()).name("회원")
                 .role(UserRole.USER).status(UserStatus.ACTIVE).passwordHash("unused").build();
         em.persist(author);
@@ -245,6 +245,8 @@ class ActivityDetailViewIntegrationTest {
             mvc.perform(post(activityPath + "/views")).andExpect(status().isUnauthorized());
             mvc.perform(post(activityPath + "/views").header("Authorization", "Bearer " + access))
                     .andExpect(status().isNoContent());
+            mvc.perform(post(activityPath + "/views").header("Authorization", "Bearer " + access))
+                    .andExpect(status().isNoContent());
             em.clear();
             mvc.perform(get(activityPath).header("Authorization", "Bearer " + access)).andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.activity.viewCount").value(1))
@@ -252,6 +254,8 @@ class ActivityDetailViewIntegrationTest {
             mvc.perform(get(recruitmentPath).header("Authorization", "Bearer " + access)).andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.recruitment.viewCount").value(1))
                     .andExpect(jsonPath("$.data.recruitment.commentCount").value(0));
+            mvc.perform(get(recruitmentPath).header("Authorization", "Bearer " + access)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.recruitment.viewCount").value(1));
             mvc.perform(get("/api/activity").param("category", "EXTERNAL").param("title", "활동"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.content[0].viewCount").value(1))
@@ -259,6 +263,22 @@ class ActivityDetailViewIntegrationTest {
             em.clear();
             assertThat(em.find(ExternalActivity.class, activity.getActivityId()).getViewCount()).isOne();
             assertThat(em.find(TeamRecruitment.class, recruitment.getRecruitId()).getViewCount()).isOne();
+            Users reader = createUser(UserRole.USER);
+            em.flush();
+            String readerSession = UUID.randomUUID().toString();
+            String readerToken = jwt.generateAccessToken(reader.getUserId(), UserRole.USER, readerSession);
+            sessions.create(reader.getUserId(), readerToken, jwt.generateRefreshToken(reader.getUserId(), UserRole.USER, readerSession));
+            try {
+                mvc.perform(post(activityPath + "/views").header("Authorization", "Bearer " + readerToken))
+                        .andExpect(status().isNoContent());
+                em.clear();
+                mvc.perform(get(recruitmentPath).header("Authorization", "Bearer " + readerToken)).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.recruitment.viewCount").value(2));
+                mvc.perform(get(activityPath).header("Authorization", "Bearer " + readerToken)).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.activity.viewCount").value(2));
+            } finally {
+                sessions.revokeSession(reader.getUserId(), readerSession);
+            }
             em.find(ExternalActivity.class, activity.getActivityId()).hideForModeration();
             em.flush();
             mvc.perform(post(activityPath + "/views").header("Authorization", "Bearer " + access))
