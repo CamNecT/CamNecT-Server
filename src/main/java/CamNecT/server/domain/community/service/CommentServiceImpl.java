@@ -243,15 +243,7 @@ public class CommentServiceImpl implements CommentService {
     @Override
     public CommentListResponse list(Long userId, Long postId, Long cursorId, int size) {
 
-        Posts post = postsRepository.findByIdForRead(postId)
-                .orElseThrow(() -> new CustomException(CommunityErrorCode.POST_NOT_FOUND));
-        requirePublished(post);
-        boolean adminRead = userId != null && userRepository.existsByUserIdAndRole(userId, UserRole.ADMIN);
-        postAccessPolicy.requireReadable(userId, post, adminRead);
-
-        if (cursorId != null && cursorId <= 0) {
-            throw new CustomException(CommunityErrorCode.INVALID_CURSOR);
-        }
+        requireReadablePage(userId, postId, cursorId);
 
         int limit = Math.clamp(size, 1, 50);
         var pageable = PageRequest.of(0, limit + 1);
@@ -304,6 +296,42 @@ public class CommentServiceImpl implements CommentService {
         }
 
         return new CommentListResponse(out, nextCursorId, hasNext);
+    }
+
+    private void requireReadablePage(Long userId, Long postId, Long cursorId) {
+        Posts post = postsRepository.findByIdForRead(postId)
+                .orElseThrow(() -> new CustomException(CommunityErrorCode.POST_NOT_FOUND));
+        requirePublished(post);
+        boolean adminRead = userId != null && userRepository.existsByUserIdAndRole(userId, UserRole.ADMIN);
+        postAccessPolicy.requireReadable(userId, post, adminRead);
+
+        if (cursorId != null && cursorId <= 0) {
+            throw new CustomException(CommunityErrorCode.INVALID_CURSOR);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CommentListResponse page(Long userId, Long postId, Long parentId, Long cursorId, int size) {
+        requireReadablePage(userId, postId, cursorId);
+        int limit = Math.clamp(size, 1, 50);
+        var pageable = PageRequest.of(0, limit + 1);
+        var visible = List.of(CommentStatus.PUBLISHED, CommentStatus.DELETED);
+        List<Comments> fetched = parentId == null
+                ? commentsRepository.findRootPage(postId, visible, cursorId, pageable)
+                : commentsRepository.findReplyPage(postId, parentId, visible, cursorId, pageable);
+        boolean hasNext = fetched.size() > limit;
+        var page = fetched.subList(0, Math.min(fetched.size(), limit));
+        if (page.isEmpty()) return new CommentListResponse(List.of(), null, false);
+        var ids = page.stream().map(Comments::getId).toList();
+        var counts = new HashMap<Long, Long>();
+        for (var row : commentLikesRepository.countForCommentIds(ids)) {
+            counts.put(row.getCommentId(), row.getCnt());
+        }
+        Map<Long, AuthorDto> authors = userId == null ? Map.of() : authorAssembler.buildAuthorMap(
+                page.stream().map(Comments::getUserId).filter(Objects::nonNull).distinct().toList());
+        var items = page.stream().map(c -> toRow(c, counts.getOrDefault(c.getId(), 0L), authors, userId != null)).toList();
+        return new CommentListResponse(items, hasNext ? ids.getLast() : null, hasNext);
     }
 
     private CommentItemResponse toRow(Comments c, long likeCount, Map<Long, AuthorDto> authorMap, boolean showAuthor) {
