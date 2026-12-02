@@ -9,6 +9,8 @@ import CamNecT.server.domain.chat.dto.message.ChatMessageResponseDto;
 import CamNecT.server.domain.chat.dto.message.ChatMessageSendRequestDto;
 import CamNecT.server.domain.chat.dto.message.ChatReadEvent;
 import CamNecT.server.domain.chat.dto.message.ChatMessagePage;
+import CamNecT.server.domain.chat.dto.message.ChatReadRange;
+import CamNecT.server.domain.chat.dto.message.ChatReadResult;
 import CamNecT.server.domain.chat.event.ChatMessageCommittedEvent;
 import CamNecT.server.domain.chat.event.ChatReadCommittedEvent;
 import CamNecT.server.domain.chat.event.ChatRoomClosedCommittedEvent;
@@ -337,8 +339,8 @@ public class ChatService {
         chatRoomRepository.findByUserIdWithDetails(roomId, userId)
                 .orElseThrow(() -> new CustomException(CoffeeChatErrorCode.CHATROOM_NOT_FOUND));
 
-        markAllAsReadAfterAccessCheck(roomId, userId);
-        return loadHistory(roomId);
+        var boundary = chatRepository.findUnreadBoundary(roomId, userId).orElse(null);
+        return loadEntryHistory(roomId, userId, boundary);
     }
 
 
@@ -388,8 +390,9 @@ public class ChatService {
                 .map(Tag::getName)
                 .toList();
 
-        Long firstUnreadMessageId = markAllAsReadAfterAccessCheck(roomId, userId);
-        List<ChatMessageResponseDto> chatHistory = loadHistory(roomId);
+        var boundary = chatRepository.findUnreadBoundary(roomId, userId).orElse(null);
+        Long firstUnreadMessageId = boundary == null ? null : boundary.getFirstId();
+        List<ChatMessageResponseDto> chatHistory = loadEntryHistory(roomId, userId, boundary);
 
         String title = resolveRequestTitle(room.getRequest());
 
@@ -492,39 +495,57 @@ public class ChatService {
 
     //   기존 unread 전부 읽음 처리
     @Transactional
-    public Long markAllAsRead(Long roomId, Users reader) {
-        if (reader == null || reader.getUserId() == null) {
-            throw new CustomException(CoffeeChatErrorCode.CHATROOM_ACCESS_DENIED);
-        }
-
-        Long readerId = reader.getUserId();
-        accountAccessGuard.requireAccessibleForUpdate(readerId);
-        if (!chatRoomRepository.existsAccessibleByUserId(roomId, readerId)) {
-            throw new CustomException(CoffeeChatErrorCode.CHATROOM_ACCESS_DENIED);
-        }
-
-        return markAllAsReadAfterAccessCheck(roomId, readerId);
+    public Long firstUnreadForSubscription(Long roomId, Users reader) {
+        if (reader == null || reader.getUserId() == null) throw new CustomException(CoffeeChatErrorCode.CHATROOM_ACCESS_DENIED);
+        requireReadableRoom(roomId, reader.getUserId());
+        return chatRepository.findUnreadBoundary(roomId, reader.getUserId()).map(ChatRepository.UnreadBoundary::getFirstId).orElse(null);
     }
 
-    private List<ChatMessageResponseDto> loadHistory(Long roomId) {
-        return chatRepository.findTop1000ByRoomId(roomId, PageRequest.of(0, 1000)).stream()
-                .sorted(Comparator.comparing(Chat::getId))
-                .map(ChatMessageResponseDto::toDto)
-                .toList();
+    private void requireReadableRoom(Long roomId, Long userId) {
+        accountAccessGuard.requireAccessibleForUpdate(userId);
+        if (!chatRoomRepository.existsAccessibleByUserId(roomId, userId)) {
+            throw new CustomException(CoffeeChatErrorCode.CHATROOM_ACCESS_DENIED);
+        }
     }
 
-    private Long markAllAsReadAfterAccessCheck(Long roomId, Long readerId) {
+    private List<ChatMessageResponseDto> loadEntryHistory(Long roomId, Long userId, ChatRepository.UnreadBoundary boundary) {
+        var rows = chatRepository.findTop1000ByRoomId(roomId, PageRequest.of(0, 1000)).stream()
+                .sorted(Comparator.comparing(Chat::getId)).toList();
+        var at = LocalDateTime.now();
+        boolean acknowledged = !rows.isEmpty() && boundary != null && boundary.getFirstId() >= rows.getFirst().getId()
+                && boundary.getLastId() <= rows.getLast().getId()
+                && applyReadRange(roomId, userId, boundary.getFirstId(), boundary.getLastId(), at) > 0;
+        return rows.stream().map(c -> ChatMessageResponseDto.toDto(c, acknowledged && !c.isRead()
+                && c.getReceiver().getUserId().equals(userId) && c.getId() >= boundary.getFirstId()
+                && c.getId() <= boundary.getLastId() ? at : null)).toList();
+    }
 
-        // Entry points hold the reader's account lock. A later arrival must stay outside this receipt.
-        var boundary = chatRepository.findUnreadBoundary(roomId, readerId).orElse(null);
-        if (boundary == null) return null;
-        LocalDateTime at = LocalDateTime.now();
-        int changed = chatRepository.markUnreadRange(roomId, readerId, boundary.getFirstId(), boundary.getLastId(), at);
-        if (changed == 0) return null;
-        eventPublisher.publishEvent(new ChatReadCommittedEvent(
-                ChatReadEvent.of(roomId, boundary.getLastId(), at.toString()), readerId,
-                boundary.getContent(), boundary.getCreatedAt().toString()));
-        return boundary.getFirstId();
+    @Transactional
+    public ChatReadResult acknowledgeMessages(Long roomId, Long userId, ChatReadRange range) {
+        requireReadableRoom(roomId, userId);
+        long first = range.firstMessageId();
+        long last = range.lastMessageId();
+        if (first > last || !chatRepository.existsByRoom_IdAndId(roomId, first)
+                || (first != last && !chatRepository.existsByRoom_IdAndId(roomId, last))) {
+            throw new CustomException(ErrorCode.BAD_REQUEST);
+        }
+        var boundary = chatRepository.findUnreadBoundary(roomId, userId).orElse(null);
+        if (boundary == null) return new ChatReadResult(0, null);
+        if (boundary.getFirstId() < first || boundary.getFirstId() > last) return new ChatReadResult(0, boundary.getFirstId());
+
+        long through = boundary.getLastId() <= last ? boundary.getLastId()
+                : chatRepository.lastUnreadThrough(roomId, userId, last).orElseThrow();
+        int changed = applyReadRange(roomId, userId, boundary.getFirstId(), through, LocalDateTime.now());
+        Long next = chatRepository.findUnreadBoundary(roomId, userId).map(ChatRepository.UnreadBoundary::getFirstId).orElse(null);
+        return new ChatReadResult(changed, next);
+    }
+
+    private int applyReadRange(Long roomId, Long readerId, long first, long last, LocalDateTime at) {
+        int changed = chatRepository.markUnreadRange(roomId, readerId, first, last, at);
+        if (changed > 0) {
+            eventPublisher.publishEvent(new ChatReadCommittedEvent(ChatReadEvent.of(roomId, last, at.toString()), readerId));
+        }
+        return changed;
     }
 
     @Transactional
@@ -578,11 +599,6 @@ public class ChatService {
         log.info("👀 상대방(receiver) 접속 여부: {}", receiverPresent);
 
         Chat chat = Chat.createChat(room, sender, receiver, request.content(), clientMessageId);
-
-        if (receiverPresent) {
-            chat.markAsRead();
-            log.info("✅ 상대방이 접속 중이므로 읽음 처리됨");
-        }
 
         chatRepository.save(chat);
         room.updateLastMessageTime();

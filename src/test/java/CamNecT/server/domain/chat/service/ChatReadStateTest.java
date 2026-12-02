@@ -26,7 +26,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
-import java.time.LocalDateTime;
+import CamNecT.server.domain.chat.dto.message.ChatReadRange;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,19 +54,19 @@ class ChatReadStateTest {
     @InjectMocks ChatService chatService;
 
     @Test
-    void markAllAsReadPublishesGreatestOrderedMessageIdAndVisibleUnreadTotal() {
+    void acknowledgementPublishesGreatestReadMessageId() {
         Users reader = Users.builder().userId(1L).status(UserStatus.ACTIVE).build();
         var boundary = mock(ChatRepository.UnreadBoundary.class);
         when(boundary.getFirstId()).thenReturn(10L);
         when(boundary.getLastId()).thenReturn(20L);
-        when(boundary.getContent()).thenReturn("newer");
-        when(boundary.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 1, 1, 10, 1));
+        when(chatRepository.existsByRoom_IdAndId(99L, 10L)).thenReturn(true);
+        when(chatRepository.existsByRoom_IdAndId(99L, 20L)).thenReturn(true);
 
         when(accountAccessGuard.requireAccessibleForUpdate(1L)).thenReturn(reader);
         when(chatRoomRepository.existsAccessibleByUserId(99L, 1L)).thenReturn(true);
         when(chatRepository.findUnreadBoundary(99L, 1L)).thenReturn(Optional.of(boundary));
         when(chatRepository.markUnreadRange(eq(99L), eq(1L), eq(10L), eq(20L), any())).thenReturn(2);
-        assertThat(chatService.markAllAsRead(99L, reader)).isEqualTo(10L);
+        assertThat(chatService.acknowledgeMessages(99L, 1L, new ChatReadRange(10L, 20L)).updatedCount()).isEqualTo(2);
 
         ArgumentCaptor<ChatReadCommittedEvent> eventCaptor =
                 ArgumentCaptor.forClass(ChatReadCommittedEvent.class);
@@ -75,7 +75,6 @@ class ChatReadStateTest {
         ChatReadEvent readEvent = event.readEvent();
         assertThat(readEvent.getLastReadMessageId()).isEqualTo(20L);
         assertThat(event.readerId()).isEqualTo(1L);
-        assertThat(event.lastMessage()).isEqualTo("newer");
     }
 
     @Test
@@ -86,7 +85,7 @@ class ChatReadStateTest {
 
         CustomException actual = assertThrows(
                 CustomException.class,
-                () -> chatService.markAllAsRead(99L, staleReader)
+                () -> chatService.firstUnreadForSubscription(99L, staleReader)
         );
 
         assertThat(actual).isSameAs(denied);

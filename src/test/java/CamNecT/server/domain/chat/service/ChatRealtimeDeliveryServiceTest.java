@@ -64,15 +64,24 @@ class ChatRealtimeDeliveryServiceTest {
     @Test
     void readDeliveryUsesVisibleUnreadCountAndUpdatesRoomAndReaderList() {
         ChatReadEvent readEvent = ChatReadEvent.of(99L, 20L, "2026-01-01T10:01:00");
-        ChatReadCommittedEvent event = new ChatReadCommittedEvent(
-                readEvent, 2L, "last", "2026-01-01T10:00:00");
-        when(chatRepository.countVisibleUnreadByUserId(2L)).thenReturn(3L);
+        ChatReadCommittedEvent event = new ChatReadCommittedEvent(readEvent, 2L);
+        var latest = mock(CamNecT.server.domain.chat.model.Chat.class);
+        when(latest.getCreatedAt()).thenReturn(java.time.LocalDateTime.of(2026, 1, 1, 10, 2));
+        when(latest.getContent()).thenReturn("latest");
+        when(chatRepository.findFirstByRoom_IdOrderByIdDesc(99L)).thenReturn(java.util.Optional.of(latest));
+        var counts = mock(ChatRepository.RecipientUnread.class);
+        when(counts.getRoomUnread()).thenReturn(1L);
+        when(counts.getTotalUnread()).thenReturn(3L);
+        when(chatRepository.countForDelivery(99L, List.of(2L))).thenReturn(List.of(counts));
 
         deliveryService.deliverRead(event);
 
         verify(messagingTemplate).convertAndSend("/sub/chat/room/99", readEvent);
-        verify(messagingTemplate).convertAndSend(eq("/sub/user/2/rooms"), any(Object.class));
-        verify(chatRepository).countVisibleUnreadByUserId(2L);
+        var payload = ArgumentCaptor.forClass(ChatRoomListUpdateDto.class);
+        verify(messagingTemplate).convertAndSend(eq("/sub/user/2/rooms"), payload.capture());
+        assertThat(payload.getValue().getLastMessage()).isEqualTo("latest");
+        assertThat(payload.getValue().getUnreadCount()).isEqualTo(1L);
+        assertThat(payload.getValue().getTotalUnreadCount()).isEqualTo(3L);
     }
 
     @Test

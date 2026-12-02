@@ -7,6 +7,8 @@ import CamNecT.server.domain.chat.dto.room.ChatRoomWithDetailDto;
 import CamNecT.server.domain.chat.dto.room.ChatRoomPage;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.dto.message.ChatMessagePage;
+import CamNecT.server.domain.chat.dto.message.ChatReadRange;
+import CamNecT.server.domain.chat.dto.message.ChatReadResult;
 import CamNecT.server.domain.chat.repository.ChatRequestRepository;
 import CamNecT.server.domain.chat.service.ChatService;
 import CamNecT.server.domain.chat.service.ChatRoomEntryService;
@@ -104,6 +106,13 @@ public class ChatRoomController {
             @RequestParam(required = false) @Positive Long beforeId, @RequestParam(required = false) @Positive Long fromId,
             @RequestParam(defaultValue = "50") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int limit) {
         return ApiResponse.success(chatService.getMessagePage(roomId, userId, beforeId, fromId, limit));
+    }
+
+    @Operation(summary = "화면에 표시한 메시지 범위 읽음 확인", description = "첫 미읽음을 포함하는 연속 구간만 반영합니다. 응답의 firstUnreadMessageId부터 다음 구간을 조회할 수 있습니다.")
+    @PutMapping("/room/{roomId}/read")
+    public ApiResponse<ChatReadResult> acknowledge(@UserId Long userId, @PathVariable @Positive Long roomId,
+                                                    @Valid @RequestBody ChatReadRange range) {
+        return ApiResponse.success(chatService.acknowledgeMessages(roomId, userId, range));
     }
 
     @Operation(summary = "채팅방 종료", description = "해당 채팅방을 종료합니다.")

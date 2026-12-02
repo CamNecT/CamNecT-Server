@@ -49,13 +49,14 @@ public class ChatRealtimeDeliveryService {
         sendSafely("/sub/chat/room/" + roomId, event.readEvent(), "read-room");
 
         try {
-            long totalUnread = chatRepository.countVisibleUnreadByUserId(event.readerId());
+            var counts = chatRepository.countForDelivery(roomId, List.of(event.readerId())).stream().findFirst();
+            var latest = chatRepository.findFirstByRoom_IdOrderByIdDesc(roomId).orElseThrow();
             ChatRoomListUpdateDto readerUpdate = ChatRoomListUpdateDto.builder()
                     .roomId(roomId)
-                    .lastMessage(event.lastMessage())
-                    .unreadCount(0L)
-                    .time(event.lastMessageTime())
-                    .totalUnreadCount(totalUnread)
+                    .lastMessage(latest.getContent())
+                    .unreadCount(counts.map(ChatRepository.RecipientUnread::getRoomUnread).orElse(0L))
+                    .time(latest.getCreatedAt().toString())
+                    .totalUnreadCount(counts.map(ChatRepository.RecipientUnread::getTotalUnread).orElse(0L))
                     .build();
 
             sendSafely("/sub/user/" + event.readerId() + "/rooms",

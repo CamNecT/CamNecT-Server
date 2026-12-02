@@ -34,6 +34,12 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
             """)
     List<Chat> findFrom(@Param("roomId") Long roomId, @Param("fromId") Long fromId, Pageable pageable);
 
+    @Query("select max(c.id) from Chat c where c.room.id = :roomId and c.receiver.userId = :readerId " +
+            "and c.isRead = false and c.id <= :lastId")
+    Optional<Long> lastUnreadThrough(@Param("roomId") Long roomId, @Param("readerId") Long readerId, @Param("lastId") long lastId);
+
+    Optional<Chat> findFirstByRoom_IdOrderByIdDesc(Long roomId);
+
     boolean existsByRoom_IdAndId(Long roomId, Long id);
 
     interface UnreadBoundary {

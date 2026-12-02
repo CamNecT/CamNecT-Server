@@ -20,7 +20,7 @@ public class ChatRoomEntryService {
     public void subscribe(Long roomId, Users user, String loginSessionId, String socketId, String subscriptionId) {
         Long userId = user.getUserId();
         synchronized (entryLock(roomId, userId)) {
-            Long firstUnread = chatService.markAllAsRead(roomId, user);
+            Long firstUnread = chatService.firstUnreadForSubscription(roomId, user);
             presenceService.enter(roomId, userId, socketId, subscriptionId, loginSessionId, firstUnread);
         }
     }

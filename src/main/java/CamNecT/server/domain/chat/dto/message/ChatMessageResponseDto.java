@@ -30,6 +30,11 @@ public class ChatMessageResponseDto {
     private String readAt;
 
     public static ChatMessageResponseDto toDto(Chat chat) {
+        return toDto(chat, null);
+    }
+
+    public static ChatMessageResponseDto toDto(Chat chat, java.time.LocalDateTime acknowledgedAt) {
+        var readAt = acknowledgedAt == null ? chat.getReadAt() : acknowledgedAt;
         return ChatMessageResponseDto.builder()
                 .messageId(chat.getId())
                 .roomId(chat.getRoom().getId())
@@ -41,9 +46,9 @@ public class ChatMessageResponseDto {
                 .receiverId(chat.getReceiver().getUserId())
                  .receiver(chat.getReceiver().getName())
                 .message(chat.getContent())
-                .read(chat.isRead())
+                .read(chat.isRead() || acknowledgedAt != null)
 
-                .readAt(chat.getReadAt() != null ? chat.getReadAt().toString() : null)
+                .readAt(readAt != null ? readAt.toString() : null)
                 .sendDate(chat.getCreatedAt().toString())
                 .build();
     }
