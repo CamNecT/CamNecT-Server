@@ -15,6 +15,7 @@ import CamNecT.server.domain.users.model.UserProfile;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.service.LastAccessService;
 import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserFollowRepository;
@@ -64,6 +65,7 @@ public class LoginService {
     private final TokenSessionService tokenSessionService;
     private final PushDeviceService pushDeviceService;
     private final UserActivityService userActivity;
+    private final LastAccessService lastAccess;
     private final GlobalPresignMethods globalPresignMethods;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -85,9 +87,7 @@ public class LoginService {
         }
 
         if (user.getRole() == UserRole.ADMIN) {
-            LoginResponse response = issueTokenLoginResponse(user, LoginNextStep.ADMIN_DASHBOARD);
-            user.markAccess(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")));
-            return response;
+            return issueTokenLoginResponse(user, LoginNextStep.ADMIN_DASHBOARD);
         }
 
         DocumentVerificationSubmission latest = submissionRepo
@@ -98,7 +98,7 @@ public class LoginService {
         if (user.getStatus() == UserStatus.ADMIN_PENDING) {
             String verification = jwtUtil.generateVerificationToken(
                     user.getUserId(), user.getRole(), user.getPasswordHash());
-            user.markAccess(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")));
+            lastAccess.recordLogin(user.getUserId());
             return new LoginResponse(
                     "Bearer",
                     verification,
@@ -120,7 +120,6 @@ public class LoginService {
                     () -> new CustomException(UserErrorCode.USER_PROFILE_NOT_FOUND)
             ).markVerificationCompleteNotified();
         }
-        user.markAccess(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")));
         return response;
     }
 
@@ -197,6 +196,7 @@ public class LoginService {
         String access = jwtFacade.createAccessToken(user, sessionId);
         String refresh = jwtFacade.createRefreshToken(user, sessionId);
         userActivity.record(user);
+        lastAccess.recordLogin(user.getUserId());
         tokenSessionService.create(user.getUserId(), access, refresh);
 
         return new LoginResponse(

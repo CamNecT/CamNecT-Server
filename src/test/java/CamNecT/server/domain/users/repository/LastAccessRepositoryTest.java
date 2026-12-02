@@ -26,6 +26,8 @@ class LastAccessRepositoryTest {
         assertThat(users.updateLastAccess(user.getUserId(), now.plusMinutes(1), now.minusMinutes(4))).isZero();
         assertThat(users.updateLastAccess(user.getUserId(), now.minusMinutes(1), now.minusMinutes(6))).isZero();
         assertThat(users.updateLastAccess(user.getUserId(), now.plusMinutes(6), now.plusMinutes(1))).isEqualTo(1);
+        user.updateName("Renamed");
+        em.flush();
         em.clear();
         assertThat(users.findById(user.getUserId()).orElseThrow().getLastAccessAt()).isEqualTo(now.plusMinutes(6));
     }
