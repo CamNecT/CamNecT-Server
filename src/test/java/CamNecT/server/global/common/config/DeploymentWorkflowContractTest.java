@@ -18,8 +18,9 @@ class DeploymentWorkflowContractTest {
             var jobs = workflow.get("jobs");
 
             assertThat(jobs.get("test")).doesNotContainKey("needs");
-            assertThat(jobs.get("test").get("steps").toString())
-                    .contains("./gradlew test", "python3 -m unittest");
+            assertThat(jobs.get("test").get("uses")).isEqualTo("./.github/workflows/ci.yml");
+            assertThat(Files.readString(Path.of(".github/workflows/ci.yml")))
+                    .contains("workflow_call:", "mysql:8.0.45", "PHONE_MYSQL_MIGRATION_URL", "./gradlew test");
             assertThat(jobs.get("build")).doesNotContainKey("needs");
             assertThat(jobs.get("build").get("steps").toString())
                     .contains("docker/build-push-action").doesNotContain("appleboy/ssh-action", ":latest");

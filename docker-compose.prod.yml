@@ -6,6 +6,7 @@ services:
     networks: [default, suggestions]
     ports:
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8082:8082"
     env_file:
       - .env.prod
     volumes:
