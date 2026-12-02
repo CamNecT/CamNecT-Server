@@ -90,6 +90,71 @@ class ServerQueryIntegrationTest {
                         room.getId(), from.getUserId(), to.getUserId(), "message-" + i}).toList());
     }
 
+    @Autowired CamNecT.server.domain.chat.service.ChatService chatService;
+
+    @Test
+    void roomEntryKeepsOlderUnreadUntilDisplayedAndAcknowledged() {
+        var sender = user("보낸이");
+        var reader = user("읽는이");
+        var room = room(sender, reader);
+        Long roomId = room.getId();
+        Long userId = reader.getUserId();
+        insertMessages(room, sender, reader, 1);
+        insertMessages(room, reader, sender, 1);
+        insertMessages(room, sender, reader, 1000);
+        long first = chats.findUnreadBoundary(roomId, userId).orElseThrow().getFirstId();
+
+        var recent = chatService.getRoomWithDetails(roomId, userId);
+        assertThat(recent.getFirstUnreadMessageId()).isEqualTo(first);
+        assertThat(recent.getChatList()).hasSize(1000);
+        assertThat(chats.countByRoom_IdAndReceiver_UserIdAndIsReadFalse(roomId, userId)).isEqualTo(1001);
+        assertThat(chatService.firstUnreadForSubscription(roomId, reader)).isEqualTo(first);
+        var before = chatService.getMessagePage(roomId, userId, recent.getChatList().getFirst().getMessageId(), null, 2);
+        assertThat(before.messages()).hasSize(2);
+        assertThat(before.hasMore()).isFalse();
+        assertThat(before.messages().getFirst().getMessageId()).isEqualTo(first);
+
+        var page = chatService.getMessagePage(roomId, userId, null, first, 3);
+        assertThat(page.hasMore()).isTrue();
+        long through = page.messages().getLast().getMessageId();
+        var skipped = new CamNecT.server.domain.chat.dto.message.ChatReadRange(through, through);
+        assertThat(chatService.acknowledgeMessages(roomId, userId, skipped).firstUnreadMessageId()).isEqualTo(first);
+        var range = new CamNecT.server.domain.chat.dto.message.ChatReadRange(first, through);
+        var acknowledged = chatService.acknowledgeMessages(roomId, userId, range);
+        assertThat(acknowledged.updatedCount()).isEqualTo(2);
+        assertThat(acknowledged.firstUnreadMessageId()).isGreaterThan(through);
+        assertThat(chatService.acknowledgeMessages(roomId, userId, range).updatedCount()).isZero();
+        assertThat(chats.countByRoom_IdAndReceiver_UserIdAndIsReadFalse(roomId, sender.getUserId())).isEqualTo(1);
+        assertThat(chats.countByRoom_IdAndReceiver_UserIdAndIsReadFalse(roomId, userId)).isEqualTo(999);
+    }
+
+    @Test
+    void roomCursorBreaksTimestampTiesAndKeepsUnreadCountAcrossPages() {
+        var reader = user("읽는이");
+        Long id = reader.getUserId();
+        assertThat(chatService.getRoomPage(id, null, null, null, 1).chatRoomList()).isEmpty();
+        var first = room(user("하나"), reader);
+        var second = room(user("둘"), reader);
+        var third = room(user("셋"), reader);
+        for (var room : List.of(first, second, third)) {
+            insertMessages(room, room.getRequester(), reader, 1);
+        }
+        var tied = LocalDateTime.of(2026, 1, 1, 12, 0);
+        jdbc.update("update coffee_chat_thread set last_message_at = ? where receiver_id = ?", tied, id);
+        em.clear();
+
+        var page = chatService.getRoomPage(id, ChatRequest.RequestType.COFFEE_CHAT, null, null, 1);
+        assertThat(page.chatRoomList()).hasSize(1);
+        assertThat(page.nextCursorRoomId()).isEqualTo(third.getId());
+        assertThat(page.totalUnreadCount()).isEqualTo(3L);
+        jdbc.update("update coffee_chat_thread set last_message_at = ? where cc_thread_id = ?", tied.plusHours(1), third.getId());
+        em.clear();
+        var rest = chatService.getRoomPage(id, ChatRequest.RequestType.COFFEE_CHAT, page.nextCursorTime(), page.nextCursorRoomId(), 2);
+        assertThat(rest.chatRoomList()).extracting(r -> r.getRoomId()).containsExactly(second.getId(), first.getId());
+        assertThat(rest.nextCursorRoomId()).isNull();
+        assertThat(rest.totalUnreadCount()).isEqualTo(3L);
+    }
+
     private static class Statements extends BaseSessionEventListener {
         int prepared;
         @Override public void jdbcPrepareStatementStart() { prepared++; }

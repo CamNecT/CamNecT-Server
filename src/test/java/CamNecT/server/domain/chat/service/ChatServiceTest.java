@@ -573,6 +573,7 @@ class ChatServiceTest {
         var chatCaptor = org.mockito.ArgumentCaptor.forClass(Chat.class);
         verify(chatRepository).save(chatCaptor.capture());
         assertThat(chatCaptor.getValue().getClientMessageId()).isEqualTo(clientMessageId);
+        assertThat(chatCaptor.getValue().isRead()).isFalse();
         assertThat(ack.clientMessageId()).isEqualTo(clientMessageId);
         assertThat(ack.duplicate()).isFalse();
         InOrder accessOrder = inOrder(accountAccessGuard, chatRoomRepository);

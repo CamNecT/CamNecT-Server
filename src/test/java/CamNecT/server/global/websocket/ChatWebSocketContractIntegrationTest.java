@@ -108,7 +108,7 @@ class ChatWebSocketContractIntegrationTest {
                     new StompSessionHandlerAdapter() {});
             assertThat(awaitRoomPresence(fixture)).isTrue();
             assertThat(chatRepository.countByRoom_IdAndReceiver_UserIdAndIsReadFalse(
-                    fixture.roomId(), fixture.senderId())).isEqualTo(subscribeFirst ? 1 : 0);
+                    fixture.roomId(), fixture.senderId())).isEqualTo(subscribeFirst ? 2 : 0);
 
             JsonNode detail = http.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class)
                     .getBody().required("data");
