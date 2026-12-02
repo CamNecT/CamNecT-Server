@@ -13,6 +13,7 @@ import CamNecT.server.domain.report.service.UserReportPenaltyService;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.domain.users.repository.UserFollowRepository;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserRepository;
@@ -105,6 +106,9 @@ class LoginServicePushDeviceTest {
     @Mock
     MajorRepository majorRepository;
 
+    @Mock
+    UserActivityService userActivity;
+
     @InjectMocks
     LoginService loginService;
 
@@ -144,6 +148,7 @@ class LoginServicePushDeviceTest {
         order.verify(userRepository).findByIdForUpdate(1L);
         order.verify(passwordEncoder).matches("password", "encoded");
         order.verify(tokenSessionService).create(1L, "access", "refresh");
+        verify(userActivity).record(admin);
         assertThat(response.nextStep()).isEqualTo(LoginNextStep.ADMIN_DASHBOARD);
     }
 
@@ -166,7 +171,7 @@ class LoginServicePushDeviceTest {
         );
 
         assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.USER_SUSPENDED);
-        verifyNoInteractions(userReportPenaltyService, jwtFacade, tokenSessionService);
+        verifyNoInteractions(userReportPenaltyService, jwtFacade, tokenSessionService, userActivity);
     }
 
     @Test

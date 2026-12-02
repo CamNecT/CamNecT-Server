@@ -2,6 +2,7 @@ package CamNecT.server.global.common.auth;
 
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.service.LastAccessService;
+import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.jwt.util.JwtUtil;
@@ -15,6 +16,7 @@ import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.method.HandlerMethod;
 
 @Component
@@ -26,6 +28,7 @@ public class AuthInterceptor implements HandlerInterceptor {
     private final TokenSessionService tokenSessionService;
     private final VerificationTokenGuard verificationTokenGuard;
     private final LastAccessService lastAccessService;
+    private final UserActivityService userActivity;
 
     @Override
     public boolean preHandle(
@@ -68,6 +71,10 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (type == TokenType.ACCESS) {
             String sessionId = tokenSessionService.requireActiveAccess(userId, token);
             request.setAttribute("sessionId", sessionId);
+            if (!"/api/notifications/push/tokens".equals(request.getAttribute(
+                    HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))) {
+                userActivity.record(user);
+            }
         } else {
             verificationTokenGuard.requireCurrent(token, user, request);
         }

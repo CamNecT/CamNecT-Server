@@ -56,7 +56,7 @@ public class CommentController {
     // 댓글 목록 조회 (flat list: parentCommentId로 프론트에서 묶기)
     @Operation(
             summary = "댓글 목록 조회",
-            description = "루트 댓글 스레드를 cursorId 기준으로 조회합니다. 응답 items는 루트 댓글과 해당 대댓글을 포함한 평면 리스트이며 parentCommentId로 그룹화합니다. 채택 후 유료 전환된 질문글은 질문 작성자·채택 답변 작성자·구매자만 조회할 수 있습니다."
+            description = "루트 댓글 스레드를 cursorId 기준으로 조회합니다. 응답 items는 루트 댓글과 해당 대댓글을 포함한 평면 리스트이며 parentCommentId로 그룹화합니다. 채택 후 유료 전환된 질문글은 질문 작성자, 채택 답변 작성자, 구매자 또는 관리자가 조회할 수 있습니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),

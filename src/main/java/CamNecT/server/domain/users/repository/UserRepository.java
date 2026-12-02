@@ -1,5 +1,6 @@
 package CamNecT.server.domain.users.repository;
 
+import CamNecT.server.domain.users.dto.UserLastActiveDateResponse;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
@@ -9,15 +10,28 @@ import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
-import java.time.LocalDateTime;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Repository
 public interface UserRepository extends JpaRepository<Users, Long> {
+    @Transactional
+    @Modifying
+    @Query(value = """
+            UPDATE users SET last_active_date = :today
+            WHERE user_id = :userId AND (last_active_date IS NULL OR last_active_date < :today)
+            """, nativeQuery = true)
+    int advanceLastActiveDate(@Param("userId") Long userId, @Param("today") LocalDate today);
+
+    Optional<UserLastActiveDateResponse> findActivityByUserId(Long userId);
+    Optional<UserLastActiveDateResponse> findActivityByUserIdAndStatusNot(Long userId, UserStatus status);
+
     Optional<Users> findByUserId(Long userId);
     Optional<Users> findByEmail(String email);
     Optional<Users> findByUsername(String username);

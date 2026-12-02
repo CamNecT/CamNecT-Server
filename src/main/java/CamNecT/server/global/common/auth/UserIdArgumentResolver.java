@@ -1,6 +1,7 @@
 package CamNecT.server.global.common.auth;
 
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.jwt.model.TokenType;
@@ -25,6 +26,7 @@ public class UserIdArgumentResolver implements HandlerMethodArgumentResolver {
     private final AccountAccessGuard accountAccessGuard;
     private final TokenSessionService tokenSessionService;
     private final VerificationTokenGuard verificationTokenGuard;
+    private final UserActivityService userActivity;
 
     @Override
     public boolean supportsParameter(@NonNull MethodParameter parameter) {
@@ -71,6 +73,7 @@ public class UserIdArgumentResolver implements HandlerMethodArgumentResolver {
         String sessionId = null;
         if (tokenType == TokenType.ACCESS) {
             sessionId = tokenSessionService.requireActiveAccess(userId, token);
+            userActivity.record(user);
         } else {
             verificationTokenGuard.requireCurrent(token, user, request);
         }

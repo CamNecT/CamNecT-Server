@@ -15,6 +15,7 @@ import CamNecT.server.domain.users.model.UserProfile;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserFollowRepository;
 import CamNecT.server.domain.users.repository.UserRepository;
@@ -60,6 +61,7 @@ public class LoginService {
     private final UserFollowRepository userFollowRepository;
     private final TokenSessionService tokenSessionService;
     private final PushDeviceService pushDeviceService;
+    private final UserActivityService userActivity;
     private final GlobalPresignMethods globalPresignMethods;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -191,6 +193,7 @@ public class LoginService {
         String sessionId = UUID.randomUUID().toString();
         String access = jwtFacade.createAccessToken(user, sessionId);
         String refresh = jwtFacade.createRefreshToken(user, sessionId);
+        userActivity.record(user);
         tokenSessionService.create(user.getUserId(), access, refresh);
 
         return new LoginResponse(

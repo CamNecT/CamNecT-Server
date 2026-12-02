@@ -142,7 +142,7 @@ public class ActivityCommentService {
             replyPages.add(new ActivityCommentListResponse.ReplyPage(root.getId(),
                     hasMoreReplies ? preview.getLast().getId() : null, hasMoreReplies));
         }
-        return new ActivityCommentListResponse(items, nextCursor, hasNext, replyPages);
+        return new ActivityCommentListResponse(items, nextCursor, hasNext, replyPages, commentsRepository.publishedCount(activityId));
     }
 
     @Transactional(readOnly = true)

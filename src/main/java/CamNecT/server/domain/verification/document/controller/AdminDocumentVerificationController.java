@@ -76,7 +76,7 @@ public class AdminDocumentVerificationController {
 
     @Operation(
             summary = "문서 인증 심사 처리(관리자)",
-            description = "제출 건을 승인 또는 반려합니다. 승인 시 사용자 프로필과 상태를 갱신하고 가입 포인트를 지급합니다."
+            description = "제출 건을 승인 또는 반려합니다. 승인 시 사용자 프로필과 상태를 갱신합니다. 활성 이용 제한이 없는 경우에만 가입 포인트를 지급합니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "심사 처리 성공", content = @Content),

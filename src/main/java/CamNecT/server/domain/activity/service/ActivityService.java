@@ -40,8 +40,6 @@ import CamNecT.server.global.storage.service.PresignEngine;
 import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import CamNecT.server.global.tag.model.Tag;
 import CamNecT.server.global.tag.repository.TagRepository;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
@@ -60,10 +58,6 @@ import static CamNecT.server.domain.activity.service.ActivityAttachmentService.T
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class ActivityService {
-    @PersistenceContext
-    private EntityManager entityManager;
-
-
     private static final String DEFAULT_THUMB = "기본이미지";
 
     private final ExternalActivityRepository activityRepository;
@@ -540,7 +534,13 @@ public class ActivityService {
     }
 
     @Transactional
-    public ActivityDetailResponse getActivityDetail(Long userId, Long activityId, boolean countView) {
+    public void recordView(Long activityId) {
+        if (activityRepository.incrementViews(activityId) == 0) {
+            throw new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND);
+        }
+    }
+
+    public ActivityDetailResponse getActivityDetail(Long userId, Long activityId) {
         // 1. 메인 활동 조회
         ExternalActivity activity = activityRepository.findById(activityId)
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
@@ -619,11 +619,6 @@ public class ActivityService {
         // 8. 북마크 여부 조회
         boolean isBookmarked = userId != null && activityBookmarkRepository.existsByUser_UserIdAndActivity_ActivityId(userId, activityId);
 
-        if (countView && userId != null) {
-            activityRepository.incrementViews(activityId);
-            entityManager.refresh(activity);
-        }
-
         ExternalActivityDto activityDto = ExternalActivityDto.from(activity, userId != null)
                 .withThumbnailUrl(thumbnailUrlOrNull(activity.getThumbnailKey()));
 
@@ -632,7 +627,7 @@ public class ActivityService {
                 isMine,
                 author,
                 activityDto,
-                activityCommentRepository.publishedCounts(List.of(activityId)).getOrDefault(activityId, 0L),
+                activityCommentRepository.publishedCount(activityId),
                 attachmentDtos,
                 tagIds,
                 tags,
