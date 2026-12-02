@@ -104,6 +104,7 @@ class ServerQueryIntegrationTest {
         insertMessages(room, sender, reader, 1000);
         long first = chats.findUnreadBoundary(roomId, userId).orElseThrow().getFirstId();
 
+        assertThat(chatService.getRoomWithDetails(roomId, userId, false).getFirstUnreadMessageId()).isEqualTo(first);
         var recent = chatService.getRoomWithDetails(roomId, userId);
         assertThat(recent.getFirstUnreadMessageId()).isEqualTo(first);
         assertThat(recent.getChatList()).hasSize(1000);
@@ -116,6 +117,9 @@ class ServerQueryIntegrationTest {
 
         var page = chatService.getMessagePage(roomId, userId, null, first, 3);
         assertThat(page.hasMore()).isTrue();
+        assertThat(page.nextBeforeId()).isNull();
+        assertThat(page.nextFromId()).isGreaterThan(page.messages().getLast().getMessageId());
+        assertThat(chatService.getMessagePage(roomId, userId, null, page.nextFromId(), 1).messages().getFirst().getMessageId()).isEqualTo(page.nextFromId());
         long through = page.messages().getLast().getMessageId();
         var skipped = new CamNecT.server.domain.chat.dto.message.ChatReadRange(through, through);
         assertThat(chatService.acknowledgeMessages(roomId, userId, skipped).firstUnreadMessageId()).isEqualTo(first);

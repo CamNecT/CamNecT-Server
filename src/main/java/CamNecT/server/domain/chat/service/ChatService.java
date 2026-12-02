@@ -360,7 +360,9 @@ public class ChatService {
         boolean hasMore = rows.size() > limit;
         var items = (hasMore ? rows.subList(0, limit) : rows).stream().sorted(Comparator.comparing(Chat::getId))
                 .map(ChatMessageResponseDto::toDto).toList();
-        return new ChatMessagePage(items, hasMore);
+        Long nextBeforeId = hasMore && fromId == null ? items.getFirst().getMessageId() : null;
+        Long nextFromId = hasMore && fromId != null ? rows.get(limit).getId() : null;
+        return new ChatMessagePage(items, hasMore, nextBeforeId, nextFromId);
     }
 
     @Transactional
@@ -498,7 +500,6 @@ public class ChatService {
     }
 
 
-    //   기존 unread 전부 읽음 처리
     @Transactional
     public Long firstUnreadForSubscription(Long roomId, Users reader) {
         if (reader == null || reader.getUserId() == null) throw new CustomException(CoffeeChatErrorCode.CHATROOM_ACCESS_DENIED);
@@ -517,12 +518,16 @@ public class ChatService {
         var rows = chatRepository.findTop1000ByRoomId(roomId, PageRequest.of(0, 1000)).stream()
                 .sorted(Comparator.comparing(Chat::getId)).toList();
         var at = LocalDateTime.now();
-        boolean acknowledged = autoRead && !rows.isEmpty() && boundary != null && boundary.getFirstId() >= rows.getFirst().getId()
-                && boundary.getLastId() <= rows.getLast().getId()
-                && applyReadRange(roomId, userId, boundary.getFirstId(), boundary.getLastId(), at) > 0;
-        return rows.stream().map(c -> ChatMessageResponseDto.toDto(c, acknowledged && !c.isRead()
-                && c.getReceiver().getUserId().equals(userId) && c.getId() >= boundary.getFirstId()
-                && c.getId() <= boundary.getLastId() ? at : null)).toList();
+        if (!autoRead || rows.isEmpty() || boundary == null || boundary.getFirstId() < rows.getFirst().getId()
+                || boundary.getLastId() > rows.getLast().getId()) {
+            return rows.stream().map(ChatMessageResponseDto::toDto).toList();
+        }
+        applyReadRange(roomId, userId, boundary.getFirstId(), boundary.getLastId(), at);
+        return rows.stream().map(message -> {
+            boolean newlyRead = !message.isRead() && message.getReceiver().getUserId().equals(userId)
+                    && message.getId() >= boundary.getFirstId() && message.getId() <= boundary.getLastId();
+            return ChatMessageResponseDto.toDto(message, newlyRead ? at : null);
+        }).toList();
     }
 
     @Transactional

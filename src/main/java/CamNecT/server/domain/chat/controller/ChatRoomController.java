@@ -76,7 +76,7 @@ public class ChatRoomController {
     @GetMapping("/rooms/page")
     public ApiResponse<ChatRoomPage> roomPage(@UserId Long userId,
             @RequestParam(required = false) ChatRequest.RequestType type,
-            @RequestParam(required = false) java.time.LocalDateTime cursorTime,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.LocalDateTime cursorTime,
             @RequestParam(required = false) @Positive Long cursorRoomId,
             @RequestParam(defaultValue = "30") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int limit) {
         return ApiResponse.success(chatService.getRoomPage(userId, type, cursorTime, cursorRoomId, limit));
