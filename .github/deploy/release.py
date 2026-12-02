@@ -245,7 +245,7 @@ RELEASE_SETTINGS = {"CAMNECT_APP_MEMORY_BYTES", "CAMNECT_TAG_WORKER_SHA", "COMPO
 def restart_current():
     saved = json.loads(Path(".camnect-release.json").read_text())
     image = saved["app_digest"]
-    if not re.fullmatch(r"[^\\s@]+@sha256:[a-f0-9]{64}", image):
+    if not re.fullmatch(r"[^\s@\\]+@sha256:[a-f0-9]{64}", image):
         raise ValueError("Current release has no immutable app image")
     env = dict(os.environ)
     env.update({key: value for key, value in saved.items() if key in RELEASE_SETTINGS})

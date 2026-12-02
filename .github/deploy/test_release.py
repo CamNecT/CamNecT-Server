@@ -52,7 +52,7 @@ class ReleaseTest(unittest.TestCase):
 
     def test_restart_loads_the_recorded_digest_and_memory(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
-            image = "repo@sha256:" + "f" * 64
+            image = "registry.example:5000/team/camnect-server@sha256:" + "f" * 64
             Path(".camnect-release.json").write_text(json.dumps(
                 {"app_digest": image, "CAMNECT_APP_MEMORY_BYTES": "123", "unknown": "ignore"}))
             with patch.object(release, "compose") as compose, patch.object(release, "ready"):
@@ -60,6 +60,17 @@ class ReleaseTest(unittest.TestCase):
             env = compose.call_args.args[0]
             self.assertEqual((env["CAMNECT_SERVER_IMAGE"], env["CAMNECT_APP_MEMORY_BYTES"]), (image, "123"))
             self.assertNotIn("unknown", env)
+
+    def test_restart_rejects_invalid_image_before_compose(self):
+        digest = "@sha256:" + "f" * 64
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), patch.object(release, "compose") as compose:
+            for image in ("camnect-server:latest", "camnect-server@sha256:abc", "bad name" + digest,
+                          "bad\tname" + digest, "bad\\name" + digest, "bad@name" + digest):
+                with self.subTest(image=image):
+                    Path(".camnect-release.json").write_text(json.dumps({"app_digest": image}))
+                    with self.assertRaisesRegex(ValueError, "immutable app image"):
+                        release.restart_current()
+            compose.assert_not_called()
 
     def test_termination_interrupts_readiness_immediately(self):
         with patch.object(release.time, "sleep") as sleep:
