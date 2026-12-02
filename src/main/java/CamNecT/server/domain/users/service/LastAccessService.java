@@ -15,6 +15,11 @@ public class LastAccessService {
     private final Clock clock;
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
+    public void recordLogin(Long userId) {
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), SEOUL);
+        users.updateLastAccess(userId, now, now);
+    }
+
     public void record(Users user) {
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), SEOUL);
         LocalDateTime cutoff = now.minusMinutes(5);

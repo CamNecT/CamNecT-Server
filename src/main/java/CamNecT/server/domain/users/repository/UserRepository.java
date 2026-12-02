@@ -48,7 +48,10 @@ public interface UserRepository extends JpaRepository<Users, Long> {
 
     @Modifying
     @Transactional
-    @Query("update Users u set u.lastAccessAt = :now where u.userId = :userId and (u.lastAccessAt is null or u.lastAccessAt < :cutoff)")
+    @Query(value = """
+            UPDATE users SET last_access_at = :now
+            WHERE user_id = :userId AND (last_access_at IS NULL OR last_access_at < :cutoff)
+            """, nativeQuery = true)
     int updateLastAccess(@Param("userId") Long userId, @Param("now") LocalDateTime now, @Param("cutoff") LocalDateTime cutoff);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

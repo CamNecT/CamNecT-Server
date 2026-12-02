@@ -13,6 +13,7 @@ import CamNecT.server.domain.report.service.UserReportPenaltyService;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.service.LastAccessService;
 import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.domain.users.repository.UserFollowRepository;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
@@ -111,6 +112,7 @@ class LoginServicePushDeviceTest {
 
     @Mock
     UserActivityService userActivity;
+    @Mock LastAccessService lastAccess;
 
     @InjectMocks
     LoginService loginService;

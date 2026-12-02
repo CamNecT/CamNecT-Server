@@ -24,6 +24,13 @@ class LastAccessServiceTest {
     }
 
     @Test
+    void loginRecordsTheCurrentInstantEvenWithinTheActivityInterval() {
+        LocalDateTime now = LocalDateTime.of(2026, 1, 2, 0, 0);
+        service.recordLogin(1L);
+        verify(users).updateLastAccess(1L, now, now);
+    }
+
+    @Test
     void doesNotQueryDatabaseForRecentOrFutureAccess() {
         LocalDateTime now = LocalDateTime.of(2026, 1, 2, 0, 0);
         service.record(Users.builder().userId(1L).lastAccessAt(now.minusMinutes(5)).build());
