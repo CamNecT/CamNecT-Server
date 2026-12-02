@@ -46,7 +46,7 @@ public class PortfolioThumbnailUrls {
     }
 
     String ownedKey(Long ownerId, Long projectId, String stored) {
-        if (!StringUtils.hasText(stored) || ownerId == null || projectId == null) return null;
+        if (!StringUtils.hasText(stored) || ownerId == null || ownerId < 1 || projectId == null || projectId < 1) return null;
         String key = stored.trim();
         String cdnBase = cdn.baseUrl() == null ? "" : cdn.baseUrl().replaceAll("/+$", "");
         if (!cdnBase.isEmpty() && key.startsWith(cdnBase + "/")) {
@@ -59,8 +59,13 @@ public class PortfolioThumbnailUrls {
         String folder = key.substring(0, end);
         String relative = "portfolio/user-" + ownerId + "/portfolio-" + projectId + "/thumbnail";
         String root = s3.prefix() == null ? "" : s3.prefix().replaceAll("^/+|/+$", "");
-        if (folder.equals(relative) || folder.equals("/" + relative)
-                || folder.equals("camnect/" + relative) || folder.equals(root + "/" + relative)) return key;
+        if (folder.equals(relative) || folder.equals("/" + relative)) return key;
+        // Older CDN paths can carry a leading slash in front of the configured bucket prefix.
+        String prefixed = key.startsWith("/") ? key.substring(1) : key;
+        String prefixedFolder = prefixed.substring(0, prefixed.lastIndexOf('/'));
+        if (prefixedFolder.equals("camnect/" + relative) || prefixedFolder.equals(root + "/" + relative)) {
+            return prefixed;
+        }
         return null;
     }
 }

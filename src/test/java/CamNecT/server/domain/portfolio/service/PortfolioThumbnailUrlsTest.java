@@ -25,7 +25,7 @@ class PortfolioThumbnailUrlsTest {
                 .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("unit-test", "unit-test"))).build()) {
             var urls = new PortfolioThumbnailUrls(signer, new S3Props("test-bucket", "ap-northeast-2", "camnect"),
                     new PresignProps(600, 900), new CdnProps("https://cdn.example.org"), publicUrls);
-            for (var stored : List.of(KEY, "https://cdn.example.org/" + KEY, "https://cdn.camnect.site/" + KEY)) {
+            for (var stored : List.of(KEY, "/" + KEY, "https://cdn.example.org/" + KEY, "https://cdn.camnect.site/" + KEY)) {
                 var url = URI.create(urls.forProject(1L, 11L, stored));
                 assertThat(url.getPath()).endsWith("/" + KEY);
                 String query = URLDecoder.decode(url.getRawQuery(), StandardCharsets.UTF_8);
