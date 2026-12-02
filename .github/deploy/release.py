@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,7 @@ CHECKSUM = "a988b4c1209582541db1df0bcc18c2c5fcf334440aa00dc21a9b83e02762f4b9"
 
 def run(*cmd, env=None, output=False):
     return subprocess.run(cmd, env=env, check=True, text=True,
-                          stdout=subprocess.PIPE if output else None).stdout
+                          stdout=subprocess.PIPE if output else None, timeout=600).stdout
 
 
 def compose(env, *args, output=False):
@@ -152,8 +153,9 @@ def release(stage):
     running = bool(app and app["State"]["Running"])
     previous = dict(env)
     last_file = Path(".camnect-release.json")
-    if last_file.exists():
-        previous.update(json.loads(last_file.read_text()))
+    saved = json.loads(last_file.read_text()) if last_file.exists() else {}
+    if saved:
+        previous.update({key: value for key, value in saved.items() if key in RELEASE_SETTINGS})
     elif Path("tag-suggestions/worker.py").is_file():
         previous["CAMNECT_TAG_WORKER_SHA"] = digest("tag-suggestions/worker.py")
     if app:
@@ -190,7 +192,10 @@ def release(stage):
             compose(env, "--profile", "image-suggestions", "stop", "tag-image-reader")
         ready(env, health)
         manifest = snapshot / "new-release.json"
-        manifest.write_text(json.dumps({key: env[key] for key in env if key in RELEASE_SETTINGS}))
+        settings = {key: env[key] for key in env if key in RELEASE_SETTINGS}
+        if app:
+            settings["rollback_tag"] = previous["CAMNECT_SERVER_IMAGE"]
+        manifest.write_text(json.dumps(settings))
         install(manifest, last_file)
     except BaseException:
         print("Release failed. Restoring configuration from " + str(snapshot), file=sys.stderr)
@@ -214,11 +219,33 @@ def release(stage):
         raise
     else:
         shutil.rmtree(snapshot)
+        old_tag = saved.get("rollback_tag", "")
+        if (re.fullmatch(r"camnect-release-rollback:[a-f0-9]{64}", old_tag)
+                and old_tag != settings.get("rollback_tag")):
+            try:
+                run("docker", "image", "rm", old_tag)
+            except (OSError, subprocess.SubprocessError):
+                print("Previous rollback tag could not be retired", file=sys.stderr)
+        # Remove only the known uploaded files from a successful SHA-specific staging directory.
+        if stage.parent == Path("incoming") and re.fullmatch(r"[a-f0-9]{40}", stage.name):
+            for name in (*FILES, ".github/deploy/check-phone-deployment.py", ".github/deploy/release.py"):
+                (stage / name).unlink(missing_ok=True)
+            for name in (".github/deploy", ".github", "tag-suggestions", "."):
+                try:
+                    (stage / name).rmdir()
+                except OSError:
+                    pass
 
 
 RELEASE_SETTINGS = {"CAMNECT_APP_MEMORY_BYTES", "CAMNECT_TAG_WORKER_SHA", "COMPOSE_PROFILES", "CAMNECT_OCR_PIN",
                     "CAMNECT_OCR_IMAGE", "CAMNECT_OCR_WORKER_SHA"}
 
 
+def interrupt(signum, frame):
+    raise InterruptedError("Release interrupted")
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
     release(Path(sys.argv[1]))

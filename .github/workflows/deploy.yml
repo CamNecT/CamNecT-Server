@@ -95,6 +95,7 @@ jobs:
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
         with:
+          command_timeout: 45m
           envs: CAMNECT_SERVER_IMAGE,RELEASE_SHA,DOCKER_USERNAME,DOCKER_PASSWORD,CAMNECT_APP_MEMORY_MIB,CAMNECT_OCR_MODE,CAMNECT_OCR_IMAGE_ID
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USERNAME }}

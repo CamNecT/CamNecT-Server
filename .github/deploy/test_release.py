@@ -27,9 +27,12 @@ class ReleaseTest(unittest.TestCase):
 
     def test_bootstrap_without_previous_container(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
-            stage = Path("incoming/test")
+            stage = Path("incoming") / ("a" * 40)
             Path(".env.prod").touch()
             Path("reader").write_text("package")
+            retained = Path("incoming") / ("b" * 40)
+            retained.mkdir(parents=True)
+            (retained / "note").write_text("keep")
             for name in release.FILES:
                 source = stage / name
                 source.parent.mkdir(parents=True, exist_ok=True)
@@ -43,6 +46,8 @@ class ReleaseTest(unittest.TestCase):
                 release.release(stage)
             self.assertFalse(memory.call_args.args[2])
             self.assertTrue(Path(".camnect-release.json").exists())
+            self.assertFalse(stage.exists())
+            self.assertEqual((retained / "note").read_text(), "keep")
 
     def test_first_ocr_enable_requires_provisioned_digest(self):
         with self.assertRaisesRegex(ValueError, "full SHA-256"):
