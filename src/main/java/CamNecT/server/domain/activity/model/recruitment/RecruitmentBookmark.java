@@ -7,7 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "recruitments_bookmark")
+@Table(name = "recruitments_bookmark", uniqueConstraints = @UniqueConstraint(name = "uk_recruit_bookmark_recruit_user", columnNames = {"recruit_id", "user_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RecruitmentBookmark {
