@@ -13,3 +13,9 @@ EC2 호스트에서 기존 앱의 cgroup 메모리 최고 사용량을 읽어 25
 ## 채팅 인스턴스 수
 
 운영 Compose는 앱 한 개를 교체한다. STOMP 구독과 접속 상태는 해당 JVM에 있다. 여러 호스트나 두 개의 앱으로 트래픽을 분산하기 전에는 공유 브로커와 접속 상태를 구현하고, 서로 다른 인스턴스에 연결한 두 계정의 메시지 수신, 읽음, 재접속을 검증해야 한다.
+
+## 릴리스 구성물
+
+서버 이미지 안의 `/usr/share/doc/camnect/runtime-libraries.sha256`에는 최종 앱이 사용하는 의존 JAR의 실제 파일명과 SHA-256이 들어 있다. `/application`에서 `sha256sum -c /usr/share/doc/camnect/runtime-libraries.sha256`로 대조할 수 있다.
+
+비공개 판독기를 포함하는 Lambda 릴리스는 최종 배포 ZIP의 SHA-256과 그 ZIP에서 읽은 Python 배포 패키지 이름 및 버전을 비공개 배포 기록에 함께 보관한다. 실행 환경이 제공하는 라이브러리는 별도로 기재한다. GitHub의 공개 소스에 고정한 버전만으로 운영 ZIP의 내용을 확정할 수 없다.
