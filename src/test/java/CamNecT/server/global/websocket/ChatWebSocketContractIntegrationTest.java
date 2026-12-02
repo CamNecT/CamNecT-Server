@@ -132,6 +132,37 @@ class ChatWebSocketContractIntegrationTest {
     }
 
     @Test
+    void pagedRoomAndHistoryAreReadOnlyUntilClientConfirmsItsVisibleRange() {
+        Fixture fixture = createFixture();
+        Long message = new TransactionTemplate(transactionManager).execute(status -> {
+            ChatRoom room = chatRoomRepository.findByIdForUpdate(fixture.roomId()).orElseThrow();
+            return chatRepository.save(Chat.createChat(room, room.getReceiver(), room.getRequester(), "읽음 확인", null)).getId();
+        });
+        String login = UUID.randomUUID().toString();
+        String token = jwtUtil.generateAccessToken(fixture.senderId(), UserRole.USER, login);
+        tokenSessionService.create(fixture.senderId(), token, jwtUtil.generateRefreshToken(fixture.senderId(), UserRole.USER, login));
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        var get = new HttpEntity<>(headers);
+        String path = "/api/chat/room/" + fixture.roomId();
+
+        var page = http.exchange("/api/chat/rooms/page?limit=1", HttpMethod.GET, get, JsonNode.class).getBody().required("data");
+        assertThat(page.required("chatRoomList").size()).isEqualTo(1);
+        assertThat(page.required("totalUnreadCount").asLong()).isEqualTo(1);
+        var detail = http.exchange(path + "?autoRead=false", HttpMethod.GET, get, JsonNode.class).getBody().required("data");
+        assertThat(detail.required("firstUnreadMessageId").asLong()).isEqualTo(message);
+        var history = http.exchange(path + "/messages?fromId=" + message, HttpMethod.GET, get, JsonNode.class).getBody().required("data");
+        assertThat(history.required("messages").get(0).required("read").asBoolean()).isFalse();
+        assertThat(http.exchange(path + "/messages?fromId=1&beforeId=2", HttpMethod.GET, get, JsonNode.class)
+                .getStatusCode().value()).isEqualTo(400);
+        var put = new HttpEntity<>(new CamNecT.server.domain.chat.dto.message.ChatReadRange(message, message), headers);
+        var ack = http.exchange(path + "/read", HttpMethod.PUT, put, JsonNode.class).getBody().required("data");
+        assertThat(ack.required("updatedCount").asInt()).isEqualTo(1);
+        assertThat(ack.required("firstUnreadMessageId").isNull()).isTrue();
+        assertThat(chatRepository.countByRoom_IdAndReceiver_UserIdAndIsReadFalse(fixture.roomId(), fixture.senderId())).isZero();
+    }
+
+    @Test
     void websocketSendReturnsAckAndClosedRoomRetryKeepsIdempotentContract() throws Exception {
         Fixture fixture = createFixture();
         String sessionId = UUID.randomUUID().toString();
