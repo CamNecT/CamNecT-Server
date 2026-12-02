@@ -210,6 +210,7 @@ class LoginServicePushDeviceTest {
                 .thenReturn(Optional.of("profile/user-1/images/avatar.png"));
 
         loginService.withdraw(1L, new WithdrawRequest("password"));
+        verify(submissionRepository).clearSubmittedStudentNumbers(1L);
         verify(portfolios).hidePublicProjects(1L);
 
         InOrder deletionOrder = inOrder(userRepository, experienceRepository);
