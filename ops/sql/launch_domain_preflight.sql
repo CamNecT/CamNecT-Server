@@ -1,4 +1,4 @@
--- Run on the target database before applying V33.1 through V33.7.
+-- Run on the target database before applying V33.1 through V33.8.
 -- Check duplicates, orphan rows and invalid token owners before enabling the constraints.
 SELECT 'team_applications' AS source_table, a.recruit_id, a.user_id, COUNT(*) AS row_count
 FROM team_applications a GROUP BY a.recruit_id, a.user_id HAVING COUNT(*) > 1
