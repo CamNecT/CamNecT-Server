@@ -4,7 +4,7 @@ This service onboards an existing, Hibernate-managed schema to Flyway while also
 
 - `V0__Initial_schema.sql` is the immutable schema snapshot from the entity model immediately before the report update.
 - On an empty MySQL database, Flyway executes `V0` and then the report-domain delta in `V1`.
-- On the first deployment to an existing non-empty database, `baseline-on-migrate` records version `0` without executing V0 and then executes `V1`.
+- Normal deployments require Flyway history on non-empty databases. For a verified, pre-Flyway database matching V0, set `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` for the initial migration only. Remove the override after confirming the migration history.
 - The existing database must match the pre-update entity model before V1 is deployed.
 - All schema changes after this rollout must be added as immutable, sequential migrations.
 - `V2__Report_multiple_evidence.sql` adds the report-to-evidence 1:N table, backfills each legacy evidence key, and removes the obsolete single-evidence column.

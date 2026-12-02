@@ -165,7 +165,7 @@ spring:
 
   flyway:
     enabled: true
-    baseline-on-migrate: true
+    baseline-on-migrate: false
     baseline-version: "0"
     baseline-description: pre-flyway-schema
     validate-on-migrate: true
