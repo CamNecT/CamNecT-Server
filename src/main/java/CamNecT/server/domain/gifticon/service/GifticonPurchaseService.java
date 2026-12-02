@@ -79,7 +79,7 @@ public class GifticonPurchaseService {
             throw new CustomException(GifticonErrorCode.PHONE_VERIFICATION_REQUIRED);
         }
 
-        GifticonProduct product = productRepository.findById(req.productId())
+        GifticonProduct product = productRepository.findForPurchase(req.productId())
                 .orElseThrow(() -> new CustomException(GifticonErrorCode.PRODUCT_NOT_FOUND));
 
         if (!Boolean.TRUE.equals(product.getIsActive())) {

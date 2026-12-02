@@ -63,6 +63,43 @@ class GifticonExportWindowIntegrationTest {
         assertThat(tx.execute(status -> restarted.openExportWindow()).longValue()).isGreaterThan(cutoff);
     }
 
+    @Test void catalogChangeWaitsUntilThePurchaseSnapshotIsCommitted() throws Exception {
+        var product = products.save(GifticonProduct.builder().vendorProductCode("lock-test").productName("상품")
+                .brandName("브랜드").imageUrl("img").pricePoints(900).build());
+        var tx = new TransactionTemplate(manager);
+        var reading = new java.util.concurrent.CountDownLatch(1);
+        var writing = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        try (var threads = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var confirming = threads.submit(() -> tx.execute(status -> {
+                var locked = products.findForPurchase(product.getId()).orElseThrow();
+                reading.countDown();
+                try {
+                    if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                return locked.getPricePoints();
+            }));
+            assertThat(reading.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var change = threads.submit(() -> tx.execute(status -> {
+                writing.countDown();
+                return jdbc.update("UPDATE gifticon_products SET price_points = 1200 WHERE product_id = ?", product.getId());
+            }));
+            try {
+                assertThat(writing.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThatExceptionOfType(java.util.concurrent.TimeoutException.class)
+                        .isThrownBy(() -> change.get(200, java.util.concurrent.TimeUnit.MILLISECONDS));
+            } finally {
+                release.countDown();
+            }
+            assertThat(confirming.get(5, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(900);
+            assertThat(change.get(5, java.util.concurrent.TimeUnit.SECONDS)).isOne();
+        }
+        assertThat(products.findById(product.getId()).orElseThrow().getPricePoints()).isEqualTo(1200);
+    }
+
     private GifticonExportService service() {
         var service = new GifticonExportService(purchases, batches, Clock.systemUTC(), jdbc);
         ReflectionTestUtils.setField(service, "exportDir", "build/test-export");
