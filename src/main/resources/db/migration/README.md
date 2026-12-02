@@ -1,5 +1,13 @@
 # Flyway baseline policy
 
+## Rolling view counts (V35.4.1)
+
+Apply V35.4.1 after V35.4 and before V35.5. Each account and content pair keeps its last counted instant in UTC. An eligible view advances the receipt and the cumulative count in one database transaction. The community post receipt also retains its Seoul calendar date for compatibility with the previous application.
+
+Older post receipts recorded only the Seoul date. Migration uses the final microsecond of that date, capped at migration time. A legacy reader may therefore wait up to one extra day for their first eligible count. Historical counts remain intact. Activities and recruitments had no reader history, so their windows start with the first eligible request after the rollout. The app counts activity views on the authenticated POST, recruitment views on the authenticated detail GET, and community post views on detail GET from authenticated non-authors.
+
+## Baseline
+
 This service onboards an existing, Hibernate-managed schema to Flyway while also supporting an empty MySQL database.
 
 - `V0__Initial_schema.sql` is the immutable schema snapshot from the entity model immediately before the report update.
