@@ -55,11 +55,11 @@ public class DocumentVerificationController {
 
     @Operation(
             summary = "문서 인증 제출",
-            description = "업로드 응답의 fileKey를 documentKey에 담아 증명서 한 건을 제출합니다. studentNo는 선택 항목이며 숫자 9자리 문자열입니다."
+            description = "업로드된 문서 키(documentKey)를 기반으로 인증 제출을 생성합니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "제출 성공", useReturnTypeSchema = true),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 요청값 검증 실패(학번 형식 오류 포함) / 42020 문서 키 누락 / 49010 만료되거나 사용된 티켓 / 49011 업로드 파일 불일치", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 요청값 검증 실패 / 42020 문서 키 누락 / 49010 만료·사용된 티켓 / 49011 업로드 파일 불일치", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "40100 유효하지 않거나 만료된 JWT / 41103 인증 헤더 누락·형식 오류 / 41104 토큰 타입 누락 / 41106 허용되지 않은 토큰 타입", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "49310 티켓 소유자·목적 또는 사용 권한 불일치", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "49410 업로드 티켓 / 49401 업로드된 저장 파일을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -73,7 +73,7 @@ public class DocumentVerificationController {
             @UserId Long userId,
             @RequestBody @Valid SubmitDocumentVerificationRequest req
     ) {
-        return service.submit(userId, req.docType(), req.documentKey(), req.studentNo());
+        return service.submit(userId, req.docType(), req.documentKey());
     }
 
     @Operation(

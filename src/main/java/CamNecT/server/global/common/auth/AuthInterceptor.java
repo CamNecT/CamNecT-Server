@@ -1,7 +1,6 @@
 package CamNecT.server.global.common.auth;
 
 import CamNecT.server.domain.users.model.Users;
-import CamNecT.server.domain.users.service.LastAccessService;
 import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
@@ -27,7 +26,6 @@ public class AuthInterceptor implements HandlerInterceptor {
     private final AccountAccessGuard accountAccessGuard;
     private final TokenSessionService tokenSessionService;
     private final VerificationTokenGuard verificationTokenGuard;
-    private final LastAccessService lastAccessService;
     private final UserActivityService userActivity;
 
     @Override
@@ -74,7 +72,6 @@ public class AuthInterceptor implements HandlerInterceptor {
             if (!"/api/notifications/push/tokens".equals(request.getAttribute(
                     HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))) {
                 userActivity.record(user);
-                lastAccessService.record(user);
             }
         } else {
             verificationTokenGuard.requireCurrent(token, user, request);

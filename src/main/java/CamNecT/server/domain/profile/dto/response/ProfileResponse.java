@@ -5,8 +5,6 @@ import CamNecT.server.domain.profile.components.education.dto.response.Education
 import CamNecT.server.domain.profile.components.experience.dto.response.ExperienceResponse;
 import CamNecT.server.domain.portfolio.dto.response.PortfolioPreviewResponse;
 
-import io.swagger.v3.oas.annotations.media.Schema;
-import java.time.LocalDateTime;
 import java.util.List;
 
 public record ProfileResponse(
@@ -22,10 +20,7 @@ public record ProfileResponse(
         List<EducationResponse> educations,
         List<ExperienceResponse> experience,
         List<CertificateResponse> certificate,
-        List<ProfileTagDto> tags,
-        @Schema(description = "마지막 접속 시각(한국 시간). 로그인할 때 기록하고 일반 접속은 직전 기록이 5분보다 오래된 경우 갱신합니다. 기록이 없으면 null입니다.",
-                nullable = true, example = "2026-12-02T15:04:05")
-        LocalDateTime lastAccessAt
+        List<ProfileTagDto> tags
 ) {
     public record ProfileBasicsDto(
             String bio,

@@ -18,10 +18,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 
 import java.util.List;
-import java.util.Optional;
-import org.springframework.data.domain.PageRequest;
-import CamNecT.server.domain.users.model.UserStatus;
-import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -65,7 +61,6 @@ class AlumniServiceHomePreviewTest {
         assertThat(result.hasMore()).isTrue();
         assertThat(result.items()).hasSize(5);
         assertThat(result.items()).extracting(item -> item.userId()).containsExactlyElementsOf(previewIds);
-        assertThat(result.items().getFirst().lastAccessAt()).isEqualTo(LocalDateTime.of(2026, 1, 2, 3, 4));
     }
 
     @Test
@@ -86,22 +81,9 @@ class AlumniServiceHomePreviewTest {
         assertThat(result.items()).hasSize(5);
     }
 
-    @Test
-    void searchIncludesAccessTimeAndPreservesUnknownValue() {
-        var page = PageRequest.of(0, 10);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(Users.builder().status(UserStatus.ACTIVE).build()));
-        when(alumniRepository.findAlumniIdsByConditions(1L, null, List.of(), page)).thenReturn(List.of(2L, 3L));
-        UserProfile unknown = UserProfile.builder().userId(3L).user(Users.builder().userId(3L).name("unknown").build()).build();
-        when(userProfileRepository.findAllByUserIdInWithUser(List.of(2L, 3L))).thenReturn(List.of(profile(2L), unknown));
-        var result = alumniService.searchAlumni(1L, null, List.of(), page);
-        assertThat(result.getContent()).extracting(item -> item.lastAccessAt())
-                .containsExactly(LocalDateTime.of(2026, 1, 2, 3, 4), null);
-    }
-
     private UserProfile profile(Long userId) {
         Users user = Users.builder()
                 .userId(userId)
-                .lastAccessAt(LocalDateTime.of(2026, 1, 2, 3, 4))
                 .name("alumni-" + userId)
                 .build();
         return UserProfile.builder()

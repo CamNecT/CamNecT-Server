@@ -63,7 +63,7 @@ class DocumentVerificationStateLockingTest {
         ));
 
         CustomException exception = assertThrows(CustomException.class,
-                () -> service.submit(1L, DocumentType.ENROLLMENT_CERTIFICATE, "temp/key", null));
+                () -> service.submit(1L, DocumentType.ENROLLMENT_CERTIFICATE, "temp/key"));
 
         assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.USER_WITHDRAWN);
         verify(userRepository).findByIdForUpdate(1L);

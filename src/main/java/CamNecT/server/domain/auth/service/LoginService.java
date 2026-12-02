@@ -15,7 +15,6 @@ import CamNecT.server.domain.users.model.UserProfile;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
-import CamNecT.server.domain.users.service.LastAccessService;
 import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserFollowRepository;
@@ -65,7 +64,6 @@ public class LoginService {
     private final TokenSessionService tokenSessionService;
     private final PushDeviceService pushDeviceService;
     private final UserActivityService userActivity;
-    private final LastAccessService lastAccess;
     private final GlobalPresignMethods globalPresignMethods;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -98,7 +96,6 @@ public class LoginService {
         if (user.getStatus() == UserStatus.ADMIN_PENDING) {
             String verification = jwtUtil.generateVerificationToken(
                     user.getUserId(), user.getRole(), user.getPasswordHash());
-            lastAccess.recordLogin(user.getUserId());
             return new LoginResponse(
                     "Bearer",
                     verification,
@@ -174,7 +171,6 @@ public class LoginService {
         emailVerificationTokenRepository.deleteByUser_UserId(userId);
         userTagMapRepository.deleteAllByUserId(userId);
         userFollowRepository.deleteAllByUserId(userId);
-        submissionRepo.clearSubmittedStudentNumbers(userId);
         userProfileRepository.deleteByUserId(userId);
 
         String suffix = userId + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -197,7 +193,6 @@ public class LoginService {
         String access = jwtFacade.createAccessToken(user, sessionId);
         String refresh = jwtFacade.createRefreshToken(user, sessionId);
         userActivity.record(user);
-        lastAccess.recordLogin(user.getUserId());
         tokenSessionService.create(user.getUserId(), access, refresh);
 
         return new LoginResponse(

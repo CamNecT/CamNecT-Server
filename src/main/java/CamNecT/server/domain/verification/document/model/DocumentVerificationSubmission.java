@@ -31,9 +31,6 @@ public class DocumentVerificationSubmission {
     @Column(nullable = false, length = 20)
     private VerificationStatus status;
 
-    @Column(name = "submitted_student_no", length = 9)
-    private String submittedStudentNo;
-
     @Column(name = "submitted_at", nullable = false)
     private LocalDateTime submittedAt;
 

@@ -13,7 +13,6 @@ import CamNecT.server.domain.report.service.UserReportPenaltyService;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
-import CamNecT.server.domain.users.service.LastAccessService;
 import CamNecT.server.domain.users.service.UserActivityService;
 import CamNecT.server.domain.users.repository.UserFollowRepository;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
@@ -112,7 +111,6 @@ class LoginServicePushDeviceTest {
 
     @Mock
     UserActivityService userActivity;
-    @Mock LastAccessService lastAccess;
 
     @InjectMocks
     LoginService loginService;
@@ -210,7 +208,6 @@ class LoginServicePushDeviceTest {
                 .thenReturn(Optional.of("profile/user-1/images/avatar.png"));
 
         loginService.withdraw(1L, new WithdrawRequest("password"));
-        verify(submissionRepository).clearSubmittedStudentNumbers(1L);
         verify(portfolios).hidePublicProjects(1L);
 
         InOrder deletionOrder = inOrder(userRepository, experienceRepository);

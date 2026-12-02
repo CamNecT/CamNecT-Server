@@ -182,13 +182,6 @@ class OpenApiResponseContractTest {
         assertThat(resolve(document, firstSchema(settings)).path("properties").has("data")).isTrue();
         JsonNode docs = resolve(document, firstSchema(document.at("/paths/~1api~1verification~1documents~1me/get/responses/200/content")));
         assertThat(docs.path("type").asText()).isEqualTo("array");
-        JsonNode submissionSchema = resolve(document, firstSchema(document.at(
-                "/paths/~1api~1verification~1documents/post/requestBody/content")));
-        assertThat(submissionSchema.path("required").toString()).contains("documentKey", "docType").doesNotContain("studentNo");
-        JsonNode studentNo = submissionSchema.at("/properties/studentNo");
-        assertThat(studentNo.path("pattern").asText()).isEqualTo("^[0-9]{9}$");
-        assertThat(studentNo.path("example").asText()).isEqualTo("012345678");
-        assertThat(studentNo.path("nullable").asBoolean() || studentNo.path("type").toString().contains("null")).isTrue();
         JsonNode validation = document.at("/paths/~1api~1points~1transactions/get/responses/400/content/application~1json/schema/oneOf");
         assertThat(validation.toString()).contains("ErrorResponse", "ValidationErrorResponse");
         JsonNode recovery = document.at("/paths/~1api~1auth~1username~1find/post/responses/400/content/application~1json/schema/oneOf");
