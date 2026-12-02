@@ -16,7 +16,8 @@ public interface GifticonPurchaseRepository extends JpaRepository<GifticonPurcha
 
     @Query("""
             select new CamNecT.server.domain.gifticon.dto.response.GifticonPurchaseSummary(
-                p.id, product.id, product.productName, product.brandName, product.imageUrl,
+                p.id, product.id, coalesce(p.orderedProductName, product.productName),
+                coalesce(p.orderedBrandName, product.brandName), coalesce(p.orderedImageUrl, product.imageUrl),
                 p.quantity, p.unitPricePoints, p.totalPricePoints, p.requestedAt, p.adminProcessedAt, p.adminSuccess)
             from GifticonPurchase p join p.product product
             where p.user.userId = :userId and (:cursor is null or p.id < :cursor)
