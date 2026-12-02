@@ -18,7 +18,8 @@ public enum GifticonErrorCode implements BaseErrorCode {
     PRODUCT_NOT_FOUND(HttpStatus.NOT_FOUND, 47401, "상품을 찾을 수 없습니다."),
 
     // 479xx - 상태/규칙 위반
-    DUPLICATE_REQUEST(HttpStatus.CONFLICT, 47901, "이미 처리된 요청입니다.");
+    DUPLICATE_REQUEST(HttpStatus.CONFLICT, 47901, "이미 처리된 요청입니다."),
+    PRICE_CHANGED(HttpStatus.CONFLICT, 47902, "가격이 변경되었습니다. 상품 정보를 다시 확인해 주세요.");
 
     private final HttpStatus httpStatus;
     private final int code;
