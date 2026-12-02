@@ -240,7 +240,7 @@ class PortfolioThumbnailUploadIntegrationTest {
                     mock(FileStorage.class));
             return new PortfolioAttachmentService(guard, engine, tickets, methods,
                     new PortfolioAssetProps(10, 10, List.of("image/png", "application/pdf")),
-                    new PortfolioThumbnailProps(10));
+                    new PortfolioThumbnailProps(10), mock(CamNecT.server.domain.portfolio.service.PortfolioThumbnailUrls.class));
         }
     }
 }

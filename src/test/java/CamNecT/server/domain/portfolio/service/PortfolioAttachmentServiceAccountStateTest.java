@@ -43,7 +43,7 @@ class PortfolioAttachmentServiceAccountStateTest {
                 uploadTicketRepository,
                 globalPresignMethods,
                 new PortfolioAssetProps(10, 10, List.of("image/png", "application/pdf")),
-                new PortfolioThumbnailProps(10)
+                new PortfolioThumbnailProps(10), mock(PortfolioThumbnailUrls.class)
         );
     }
 
