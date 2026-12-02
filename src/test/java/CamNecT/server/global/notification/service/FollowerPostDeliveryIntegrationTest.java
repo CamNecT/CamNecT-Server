@@ -22,7 +22,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@DataJpaTest
+@DataJpaTest(properties = "spring.datasource.name=follower-post-delivery-test")
+@org.springframework.test.annotation.DirtiesContext
 @Import(QuerydslConfig.class)
 @ActiveProfiles("test")
 @Transactional(propagation = Propagation.NOT_SUPPORTED)

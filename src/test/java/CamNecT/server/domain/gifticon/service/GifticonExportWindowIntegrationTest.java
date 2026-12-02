@@ -21,7 +21,8 @@ import java.time.Clock;
 
 import static org.assertj.core.api.Assertions.*;
 
-@DataJpaTest(showSql = false)
+@DataJpaTest(showSql = false, properties = "spring.datasource.name=gifticon-export-window-test")
+@org.springframework.test.annotation.DirtiesContext
 @org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase(
         replace = org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase.Replace.NONE)
 @Import(QuerydslConfig.class)
