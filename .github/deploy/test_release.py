@@ -19,6 +19,12 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.app_memory_limit(1000 * mib, 2000 * mib, True, None)
 
+    def test_ocr_transport_probe_runs_with_a_validation_response(self):
+        import urllib.error
+        error = urllib.error.HTTPError("http://localhost/suggest", 400, "Invalid draft", {}, None)
+        with patch("urllib.request.urlopen", side_effect=error):
+            exec(compile(release.OCR_TRANSPORT_CHECK, "ocr-probe", "exec"), {})
+
     def test_first_ocr_enable_requires_provisioned_digest(self):
         with self.assertRaisesRegex(ValueError, "full SHA-256"):
             release.configure_ocr({"CAMNECT_OCR_MODE": "enabled"}, {}, "", Path("."))

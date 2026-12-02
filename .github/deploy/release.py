@@ -53,6 +53,18 @@ def wait_for(check, attempts):
             time.sleep(2)
 
 
+OCR_TRANSPORT_CHECK = """from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+try:
+    urlopen(Request('http://127.0.0.1:8081/suggest', data=b'{}'), timeout=5)
+except HTTPError as error:
+    if error.code != 400:
+        raise
+else:
+    raise RuntimeError('unexpected transport response')
+"""
+
+
 def ready(env, address):
     for name in ("tag-reader", "tag-image-reader"):
         if name == "tag-image-reader" and not env.get("COMPOSE_PROFILES"):
@@ -64,12 +76,7 @@ def ready(env, address):
                              "from urllib.request import urlopen; "
                              "urlopen('http://127.0.0.1:8081/ready', timeout=3).close()"), 25)
         if name == "tag-image-reader" and env.get("CAMNECT_OCR_WORKER_SHA"):
-            run("docker", "exec", container, "python", "-Ic",
-                "from urllib.request import Request, urlopen\\n"
-                "from urllib.error import HTTPError\\n"
-                "try: urlopen(Request('http://127.0.0.1:8081/suggest', data=b'{}'), timeout=5)\\n"
-                "except HTTPError as e: assert e.code == 400\\n"
-                "else: raise RuntimeError('unexpected transport response')")
+            run("docker", "exec", container, "python", "-Ic", OCR_TRANSPORT_CHECK)
     wait_for(lambda: urlopen(address, timeout=3).close(), 60)
 
 
