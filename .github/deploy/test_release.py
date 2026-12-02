@@ -61,6 +61,12 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual((env["CAMNECT_SERVER_IMAGE"], env["CAMNECT_APP_MEMORY_BYTES"]), (image, "123"))
             self.assertNotIn("unknown", env)
 
+    def test_termination_interrupts_readiness_immediately(self):
+        with patch.object(release.time, "sleep") as sleep:
+            with self.assertRaises(release.ReleaseInterrupted):
+                release.wait_for(lambda: release.interrupt(15, None), 3)
+            sleep.assert_not_called()
+
     def test_first_ocr_enable_requires_provisioned_digest(self):
         with self.assertRaisesRegex(ValueError, "full SHA-256"):
             release.configure_ocr({"CAMNECT_OCR_MODE": "enabled"}, {}, "", Path("."))

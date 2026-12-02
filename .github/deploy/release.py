@@ -254,8 +254,12 @@ def restart_current():
     ready(env, "http://127.0.0.1:8082/actuator/health/readiness")
 
 
+class ReleaseInterrupted(Exception):
+    pass
+
+
 def interrupt(signum, frame):
-    raise InterruptedError("Release interrupted")
+    raise ReleaseInterrupted("Release interrupted")
 
 
 if __name__ == "__main__":
