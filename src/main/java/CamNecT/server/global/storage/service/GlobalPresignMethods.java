@@ -28,6 +28,7 @@ public class GlobalPresignMethods {
     private final S3Client s3;
     private final S3Props s3Props;
     private final FileStorage fileStorage;
+    private final StorageCommitLookup commitLookup;
 
     /** 트랜잭션 커밋 이후에만 삭제(롤백되면 삭제 안 함) */
     public void deleteAfterCommit(Set<String> deleteKeys) {
@@ -52,7 +53,7 @@ public class GlobalPresignMethods {
         }
     }
 
-    public String copyToPrefix(String sourceKey, String destPrefix) {
+    public String copyActivityThumbnail(String sourceKey, String destPrefix, Long activityId, String oldKey) {
         if (!StringUtils.hasText(sourceKey) || !StringUtils.hasText(destPrefix)) {
             throw new CustomException(StorageErrorCode.STORAGE_KEY_REQUIRED);
         }
@@ -85,7 +86,7 @@ public class GlobalPresignMethods {
             throw new CustomException(StorageErrorCode.STORAGE_MOVE_FAILED, e);
         }
 
-        registerRollbackCleanup(destKey);
+        registerRollbackCleanup(activityId, oldKey, destKey);
         return destKey;
     }
 
@@ -122,14 +123,15 @@ public class GlobalPresignMethods {
         return k;
     }
 
-    private void registerRollbackCleanup(String keyToDeleteOnRollback) {
+    private void registerRollbackCleanup(Long activityId, String oldKey, String keyToDeleteOnRollback) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
 
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
                 if (status == STATUS_UNKNOWN) {
-                    log.warn("Commit outcome unknown, retained generated thumbnail key={}", keyToDeleteOnRollback);
+                    log.warn("Reconciling thumbnail after unknown commit, activityId={} candidate={}", activityId, keyToDeleteOnRollback);
+                    status = commitLookup.thumbnail(activityId, oldKey, keyToDeleteOnRollback);
                 }
                 if (status != STATUS_ROLLED_BACK) return;
 

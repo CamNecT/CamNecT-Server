@@ -15,6 +15,7 @@ import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.ErrorCode;
 import CamNecT.server.global.storage.service.FileStorage;
+import CamNecT.server.global.storage.service.StorageCommitLookup;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +41,7 @@ public class ActivityImportService {
     private final ExternalActivityTagRepository activityTags;
     private final UserRepository users;
     private final FileStorage files;
+    private final StorageCommitLookup commitLookup;
     private final ObjectMapper mapper;
 
     public record Result(Long activityId, String status, long revision) {}
@@ -94,7 +96,7 @@ public class ActivityImportService {
                     "activity/imports/konkuk-4084/" + request.articleId(),
                     new ImageFile(thumbnail, request.thumbnail().contentType()));
             activity.updateThumbnailKey(newKey);
-            cleanupAfterTransaction(newKey, oldKey);
+            cleanupAfterTransaction(activity.getActivityId(), newKey, oldKey);
         }
         var payload = new AdminActivityRequest(ActivityCategory.EXTERNAL, request.title(), List.of(),
                 request.organizer(), null, request.applyStartDate(), request.applyEndDate(), null,
@@ -198,12 +200,13 @@ public class ActivityImportService {
         } catch (IllegalArgumentException exception) { throw new CustomException(ErrorCode.BAD_REQUEST); }
     }
 
-    private void cleanupAfterTransaction(String newKey, String oldKey) {
+    private void cleanupAfterTransaction(Long activityId, String newKey, String oldKey) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCompletion(int status) {
                 if (status == STATUS_UNKNOWN) {
-                    log.warn("Commit outcome unknown, retained import thumbnails oldKey={} newKey={}", oldKey, newKey);
-                    return;
+                    log.warn("Reconciling import thumbnail after unknown commit, activityId={} oldKey={} newKey={}", activityId, oldKey, newKey);
+                    status = commitLookup.thumbnail(activityId, oldKey, newKey);
+                    if (status == STATUS_UNKNOWN) return;
                 }
                 String key = status == STATUS_COMMITTED ? oldKey : newKey;
                 if (key == null || !key.contains("activity/imports/konkuk-4084/")) return;

@@ -176,7 +176,8 @@ public class ActivityService {
         if (!StringUtils.hasText(request.thumbnailKey()) && !finalAttachmentKeysInOrder.isEmpty()) {
             String candidate = pickFirstImageKey(finalAttachmentKeysInOrder); // update에서 쓰던 그대로
             if (candidate != null) {
-                String copiedThumbKey = globalPresignMethods.copyToPrefix(candidate, finalThumbPrefix);
+                String copiedThumbKey = globalPresignMethods.copyActivityThumbnail(candidate, finalThumbPrefix,
+                        saved.getActivityId(), saved.getThumbnailKey());
                 saved.updateThumbnailKey(copiedThumbKey);
             }
         }
@@ -380,7 +381,8 @@ public class ActivityService {
                 }
                 if (candidateImageKey != null) {
                     // 첨부 -> 썸네일 경로로 복사
-                    String copiedThumbKey = globalPresignMethods.copyToPrefix(candidateImageKey, finalThumbPrefix);
+                    String copiedThumbKey = globalPresignMethods.copyActivityThumbnail(candidateImageKey, finalThumbPrefix,
+                            activity.getActivityId(), activity.getThumbnailKey());
                     activity.updateThumbnailKey(copiedThumbKey);
                 } else {
                     // 이미지 첨부가 없으면 기존 정책대로 기본썸네일
