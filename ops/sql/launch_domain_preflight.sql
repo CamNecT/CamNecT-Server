@@ -38,5 +38,5 @@ LEFT JOIN coffee_chat_request q ON q.recruitment_id = a.recruit_id
 LEFT JOIN coffee_chat_thread t ON t.request_id = q.request_id
 WHERE a.status = 'REQUESTED'
 GROUP BY a.recruit_id, a.user_id, r.user_id
-HAVING COUNT(q.request_id) <> 1 OR MAX(q.receiver_id) <> r.user_id
+HAVING COUNT(q.request_id) <> 1 OR MAX(q.receiver_id) <> MAX(r.user_id)
     OR (MAX(CAST(q.status AS CHAR)) = 'CLOSED' AND COUNT(t.request_id) = 0);
