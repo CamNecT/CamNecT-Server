@@ -174,6 +174,7 @@ public class LoginService {
         emailVerificationTokenRepository.deleteByUser_UserId(userId);
         userTagMapRepository.deleteAllByUserId(userId);
         userFollowRepository.deleteAllByUserId(userId);
+        submissionRepo.clearSubmittedStudentNumbers(userId);
         userProfileRepository.deleteByUserId(userId);
 
         String suffix = userId + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
