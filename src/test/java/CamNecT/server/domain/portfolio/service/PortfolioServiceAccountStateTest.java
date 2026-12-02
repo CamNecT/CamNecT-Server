@@ -14,7 +14,6 @@ import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import CamNecT.server.global.storage.service.PresignEngine;
-import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,7 +45,7 @@ class PortfolioServiceAccountStateTest {
     @Mock UploadTicketRepository uploadTicketRepository;
     @Mock AuthorAssembler authorAssembler;
     @Mock PresignEngine presignEngine;
-    @Mock PublicUrlIssuer publicUrlIssuer;
+    @Mock PortfolioThumbnailUrls thumbnails;
     @Mock PortfolioAttachmentService portfolioAttachmentService;
 
     @InjectMocks PortfolioService service;

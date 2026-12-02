@@ -24,7 +24,6 @@ import CamNecT.server.global.common.response.errorcode.bydomains.UserErrorCode;
 import CamNecT.server.global.storage.model.UploadTicket;
 import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import CamNecT.server.global.storage.service.PresignEngine;
-import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -40,8 +39,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PortfolioService {
     private static final String DEFAULT_THUMB = "기본이미지";
-    private static final String DEFAULT_THUMB_KEY =
-            "camnect/portfolio/default/camnect_default_portfolio_thumbnail.png";
 
     private final UserRepository userRepository;
     private final AccountAccessGuard accountAccessGuard;
@@ -51,12 +48,12 @@ public class PortfolioService {
     private final AuthorAssembler authorAssembler;
 
     private final PresignEngine presignEngine;
-    private final PublicUrlIssuer publicUrlIssuer;
+    private final PortfolioThumbnailUrls thumbnails;
     private final PortfolioAttachmentService portfolioAttachmentService;
 
     public PortfolioResponse<List<PortfolioPreviewResponse>> portfolioPreview(Long userId, Long portfolioUserId) {
         requireAuthenticatedUser(userId);
-        if (!userRepository.existsById(portfolioUserId)) {
+        if (!hasVisibleOwner(portfolioUserId)) {
             throw new CustomException(UserErrorCode.USER_NOT_FOUND);
         }
 
@@ -71,7 +68,7 @@ public class PortfolioService {
                         r.portfolioId(),
                         r.title(),
                         r.subtitle(),
-                        cdnOrDefault(r.thumbnailUrl()),
+                        thumbnails.forProject(portfolioUserId, r.portfolioId(), r.thumbnailUrl()),
                         r.isPublic(),
                         r.isFavorite(),
                         r.updatedAt()
@@ -83,6 +80,7 @@ public class PortfolioService {
 
     public PortfolioResponse<PortfolioDetailResponse> portfolioDetail(Long userId, Long portfolioUserId, Long portfolioId) {
         requireAuthenticatedUser(userId);
+        if (!hasVisibleOwner(portfolioUserId)) throw new CustomException(UserErrorCode.PORTFOLIO_NOT_FOUND);
         PortfolioProject project = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new CustomException(UserErrorCode.PORTFOLIO_NOT_FOUND));
 
@@ -93,7 +91,7 @@ public class PortfolioService {
             throw new CustomException(UserErrorCode.PORTFOLIO_FORBIDDEN);
         }
 
-        String thumbUrl = cdnOrDefault(project.getThumbnailUrl());
+        String thumbUrl = thumbnails.forProject(project.getUserId(), project.getPortfolioId(), project.getThumbnailUrl());
         PortfolioProjectDto projectDto = PortfolioProjectDto.from(project, thumbUrl);
 
         List<PortfolioAsset> assets = portfolioAssetRepository.findAssetsByPortfolioId(portfolioId);
@@ -193,7 +191,7 @@ public class PortfolioService {
                 saved.getPortfolioId(),
                 saved.getTitle(),
                 saved.getSubtitle(),
-                cdnOrDefault(saved.getThumbnailUrl()),
+                thumbnails.forProject(userId, saved.getPortfolioId(), saved.getThumbnailUrl()),
                 saved.isPublic(),
                 saved.isFavorite(),
                 saved.getUpdatedAt()
@@ -239,7 +237,7 @@ public class PortfolioService {
                 project.getPortfolioId(),
                 project.getTitle(),
                 project.getSubtitle(),
-                cdnOrDefault(project.getThumbnailUrl()),
+                thumbnails.forProject(project.getUserId(), project.getPortfolioId(), project.getThumbnailUrl()),
                 project.isPublic(),
                 project.isFavorite(),
                 project.getUpdatedAt()
@@ -302,6 +300,10 @@ public class PortfolioService {
         if (!Objects.equals(project.getUserId(), userId)) throw new CustomException(UserErrorCode.PORTFOLIO_FORBIDDEN);
     }
 
+    private boolean hasVisibleOwner(Long ownerId) {
+        return userRepository.findStatusByUserId(ownerId).filter(status -> status != UserStatus.WITHDRAWN).isPresent();
+    }
+
     private Users requireAuthenticatedUser(Long userId) {
         Users user = userRepository.findById(userId)
                 .orElseThrow(() -> new CustomException(AuthErrorCode.INVALID_TOKEN));
@@ -311,17 +313,5 @@ public class PortfolioService {
         return user;
     }
 
-    private String cdnOrDefault(String key) {
-        String safeKey = StringUtils.hasText(key) && !DEFAULT_THUMB.equals(key.trim())
-                ? key
-                : DEFAULT_THUMB_KEY;
-        try {
-            String url = publicUrlIssuer.issuePublicUrl(safeKey);
-            return StringUtils.hasText(url) ? url : publicUrlIssuer.issuePublicUrl(DEFAULT_THUMB_KEY);
-        } catch (Exception e) {
-            log.warn("issuePublicUrl failed. key={}", safeKey, e);
-            // 최후의 최후: 하드코딩 URL로라도 반환 (여기서도 null 금지)
-            return "https://cdn.camnect.site/" + DEFAULT_THUMB_KEY;
-        }
-    }
+
 }
