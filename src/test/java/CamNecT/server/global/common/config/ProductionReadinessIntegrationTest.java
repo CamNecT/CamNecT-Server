@@ -13,7 +13,7 @@ import java.time.Duration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "management.server.port=0", "spring.data.redis.host=127.0.0.1", "spring.data.redis.port=1",
+        "app.auth.token-store=redis", "management.server.port=0", "spring.data.redis.host=127.0.0.1", "spring.data.redis.port=1",
         "spring.data.redis.connect-timeout=150ms", "spring.data.redis.timeout=150ms"
 })
 @ActiveProfiles({"prod", "test"})
@@ -29,7 +29,7 @@ class ProductionReadinessIntegrationTest {
         assertThat(get(publicPort).statusCode()).isEqualTo(404);
     }
 
-    private HttpResponse<String> get(int port) throws Exception {
+    static HttpResponse<String> get(int port) throws Exception {
         var uri = URI.create("http://127.0.0.1:" + port + "/actuator/health/readiness");
         var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).GET().build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
