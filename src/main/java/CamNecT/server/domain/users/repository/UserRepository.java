@@ -16,6 +16,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Repository
@@ -44,6 +45,11 @@ public interface UserRepository extends JpaRepository<Users, Long> {
     boolean existsByUsername(String username);
     boolean existsByName(String name);
     boolean existsByUserIdAndRole(Long userId, UserRole role);
+
+    @Modifying
+    @Transactional
+    @Query("update Users u set u.lastAccessAt = :now where u.userId = :userId and (u.lastAccessAt is null or u.lastAccessAt < :cutoff)")
+    int updateLastAccess(@Param("userId") Long userId, @Param("now") LocalDateTime now, @Param("cutoff") LocalDateTime cutoff);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u.userId from Users u where u.userId = :userId")

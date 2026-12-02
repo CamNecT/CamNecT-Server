@@ -28,6 +28,7 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -85,6 +86,7 @@ class ProfilePortfolioPreviewTest {
 
         ProfileResponse response = profileService.getUserProfile(1L, 1L);
 
+        assertThat(response.lastAccessAt()).isEqualTo(LocalDateTime.of(2026, 1, 2, 3, 4));
         assertThat(response.portfolioProjectList()).extracting(PortfolioPreviewResponse::portfolioId)
                 .containsExactly(11L);
         assertThat(response.portfolioProjectList().getFirst().thumbnailUrl()).isEqualTo("owner-thumb");
@@ -101,6 +103,7 @@ class ProfilePortfolioPreviewTest {
 
         ProfileResponse response = profileService.getUserProfile(1L, 2L);
 
+        assertThat(response.lastAccessAt()).isEqualTo(LocalDateTime.of(2026, 1, 2, 3, 4));
         assertThat(response.portfolioProjectList()).extracting(PortfolioPreviewResponse::portfolioId)
                 .containsExactly(22L);
         assertThat(response.portfolioProjectList().getFirst().thumbnailUrl()).isEqualTo("public-thumb");
@@ -129,6 +132,7 @@ class ProfilePortfolioPreviewTest {
         Users user = Users.builder()
                 .userId(userId)
                 .name("user-" + userId)
+                .lastAccessAt(LocalDateTime.of(2026, 1, 2, 3, 4))
                 .status(UserStatus.ACTIVE)
                 .build();
         UserProfile profile = UserProfile.builder()

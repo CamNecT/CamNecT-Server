@@ -100,7 +100,8 @@ public class AlumniService {
                             profile.getUser().getName(),
                             profileDto,
                             tagMap.getOrDefault(id, List.of()),
-                            activeChatTargetIds.contains(id)
+                            activeChatTargetIds.contains(id),
+                            profile.getUser().getLastAccessAt()
                     );
                 })
                 .filter(Objects::nonNull)
@@ -151,7 +152,8 @@ public class AlumniService {
                             id,
                             p.getUser().getName(),
                             card,
-                            tagMap.getOrDefault(id, List.of())
+                            tagMap.getOrDefault(id, List.of()),
+                            p.getUser().getLastAccessAt()
                     );
                 })
                 .filter(Objects::nonNull)
