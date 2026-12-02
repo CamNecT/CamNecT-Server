@@ -4,6 +4,7 @@ import CamNecT.server.domain.activity.model.enums.ActivityCategory;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.recruitment.TeamRecruitment;
 import CamNecT.server.domain.activity.repository.recruitment.TeamRecruitmentRepository;
+import CamNecT.server.domain.alumni.service.AlumniService;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.model.ChatRoom;
 import CamNecT.server.domain.chat.repository.ChatRepository;
@@ -20,6 +21,8 @@ import CamNecT.server.domain.report.model.ReportCase;
 import CamNecT.server.domain.report.model.TargetType;
 import CamNecT.server.domain.report.repository.ReportCaseRepository;
 import CamNecT.server.domain.users.model.Users;
+import CamNecT.server.domain.users.model.UserProfile;
+import CamNecT.server.domain.users.model.UserStatus;
 import jakarta.persistence.EntityManager;
 import org.hibernate.BaseSessionEventListener;
 import org.hibernate.Session;
@@ -55,6 +58,7 @@ class ServerQueryIntegrationTest {
     @Autowired CommentLikesRepository likes;
     @Autowired BoardsRepository boards;
     @Autowired ReportCaseRepository reports;
+    @Autowired AlumniService alumni;
 
     @DynamicPropertySource
     static void useDisposableMysqlInCi(DynamicPropertyRegistry properties) {
@@ -93,6 +97,28 @@ class ServerQueryIntegrationTest {
     private static class Statements extends BaseSessionEventListener {
         int prepared;
         @Override public void jdbcPrepareStatementStart() { prepared++; }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 20})
+    void alumniSearchFetchesProfilesAndUsersTogether(int size) {
+        var viewer = user("조회자");
+        viewer.changeStatus(UserStatus.ACTIVE);
+        String searchName = "동문-" + UUID.randomUUID();
+        for (int i = 0; i < size; i++) {
+            var alumnus = user(searchName + "-" + i);
+            alumnus.changeStatus(UserStatus.ACTIVE);
+            em.persist(UserProfile.builder().user(alumnus).build());
+        }
+        Long viewerId = viewer.getUserId();
+        em.flush();
+        em.clear();
+
+        Statements statements = new Statements();
+        em.unwrap(Session.class).addEventListeners(statements);
+        var results = alumni.searchAlumni(viewerId, searchName, List.of(), PageRequest.of(0, size));
+        assertThat(results.getContent()).hasSize(size);
+        assertThat(statements.prepared).isLessThanOrEqualTo(7);
     }
 
     @ParameterizedTest
