@@ -97,6 +97,42 @@ def configure_ocr(env, previous, container, stage):
     print("OCR enabled", expected, "worker", env["CAMNECT_OCR_WORKER_SHA"])
 
 
+def app_memory_limit(peak, host_total, ocr_enabled, configured_mib):
+    mib = 1024 * 1024
+    # Leave the worker limits and 384 MiB for the kernel, Docker and host services.
+    available = host_total - (192 + (384 if ocr_enabled else 0) + 384) * mib
+    if configured_mib:
+        limit = int(configured_mib) * mib
+    elif peak:
+        limit = ((peak * 5 // 4 + mib - 1) // mib) * mib
+    else:
+        raise ValueError("Set CAMNECT_APP_MEMORY_MIB after measuring the app under load")
+    if limit <= 0 or limit > available or (peak and limit < peak):
+        raise ValueError("App memory limit is outside the observed peak and host budget")
+    return str(limit)
+
+
+def configure_memory(env, previous):
+    result = run("docker", "exec", "camnect-server", "sh", "-c",
+                 "cat /sys/fs/cgroup/memory.peak 2>/dev/null || "
+                 "cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes 2>/dev/null || true", output=True).strip()
+    peak = int(result) if result.isdigit() else 0
+    meminfo = Path("/proc/meminfo").read_text().splitlines()
+    total = int(next(line.split()[1] for line in meminfo if line.startswith("MemTotal:"))) * 1024
+    manual = env.get("CAMNECT_APP_MEMORY_MIB")
+    if not manual and previous.get("CAMNECT_APP_MEMORY_BYTES"):
+        manual = int(previous["CAMNECT_APP_MEMORY_BYTES"]) // (1024 * 1024)
+    env["CAMNECT_APP_MEMORY_BYTES"] = app_memory_limit(peak, total, bool(env["COMPOSE_PROFILES"]), manual)
+    print("App memory in bytes: observed peak", peak, "limit", env["CAMNECT_APP_MEMORY_BYTES"])
+
+
+def verify_mount_access(env):
+    compose(env, "run", "--rm", "--no-deps", "--entrypoint", "sh", "app", "-ec",
+            'test "$(id -u)" = 10001 && test -r /var/app/secrets/firebase-admin.json '
+            '&& test -f /var/app/secrets/firebase-admin.json && test -d /var/app/exports/gifticon '
+            '&& test -w /var/app/exports/gifticon && test -x /var/app/exports/gifticon')
+
+
 def release(stage):
     if not Path(".env.prod").is_file() or digest(READER) != CHECKSUM:
         raise RuntimeError("Production environment or private reader package failed preflight")
@@ -121,6 +157,7 @@ def release(stage):
         raise RuntimeError("Previously enabled OCR worker is missing")
     previous["COMPOSE_PROFILES"] = "image-suggestions" if previous_image else ""
     configure_ocr(env, previous, previous_image, stage)
+    configure_memory(env, previous)
     env["CAMNECT_TAG_WORKER_SHA"] = digest(stage / "tag-suggestions/worker.py")
     base = "http://127.0.0.1:"
     health = base + "8082/actuator/health/readiness"
@@ -136,6 +173,7 @@ def release(stage):
         run("python3", str(stage / ".github/deploy/check-phone-deployment.py"),
             "--compose", COMPOSE, "--check-network", env=env)
         compose(env, "pull", "app", "tag-reader")
+        verify_mount_access(env)
         switched = True
         compose(env, "up", "-d", "--remove-orphans")
         if not env["COMPOSE_PROFILES"] and previous_image:
@@ -161,7 +199,7 @@ def release(stage):
         shutil.rmtree(snapshot)
 
 
-RELEASE_SETTINGS = {"CAMNECT_TAG_WORKER_SHA", "COMPOSE_PROFILES", "CAMNECT_OCR_PIN",
+RELEASE_SETTINGS = {"CAMNECT_APP_MEMORY_BYTES", "CAMNECT_TAG_WORKER_SHA", "COMPOSE_PROFILES", "CAMNECT_OCR_PIN",
                     "CAMNECT_OCR_IMAGE", "CAMNECT_OCR_WORKER_SHA"}
 
 

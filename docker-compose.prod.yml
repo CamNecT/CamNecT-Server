@@ -2,6 +2,10 @@ services:
   app:
     image: ${CAMNECT_SERVER_IMAGE:-${DOCKER_USERNAME}/camnect-server:latest}
     container_name: camnect-server
+    user: "10001:10001"
+    mem_limit: ${CAMNECT_APP_MEMORY_BYTES:?Set the verified application memory limit in bytes}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     restart: always
     networks: [default, suggestions]
     ports:
@@ -14,7 +18,7 @@ services:
       - /home/ubuntu/app/exports/gifticon:/var/app/exports/gifticon
     environment:
         SPRING_PROFILES_ACTIVE: prod
-        JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70.0
+        JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60.0
         GOOGLE_APPLICATION_CREDENTIALS: /var/app/secrets/firebase-admin.json
 
   tag-reader:

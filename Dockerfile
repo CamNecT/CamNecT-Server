@@ -16,4 +16,5 @@ COPY --from=builder /build/extracted/dependencies/ ./
 COPY --from=builder /build/extracted/spring-boot-loader/ ./
 COPY --from=builder /build/extracted/snapshot-dependencies/ ./
 COPY --from=builder /build/extracted/application/ ./
+USER 10001:10001
 ENTRYPOINT ["java", "-jar", "application.jar"]

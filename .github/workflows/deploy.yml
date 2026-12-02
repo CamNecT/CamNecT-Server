@@ -88,13 +88,14 @@ jobs:
         uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
         env:
           CAMNECT_SERVER_IMAGE: ${{ env.IMAGE }}@${{ env.DIGEST }}
+          CAMNECT_APP_MEMORY_MIB: ${{ vars.CAMNECT_APP_MEMORY_MIB }}
           CAMNECT_OCR_MODE: ${{ vars.CAMNECT_OCR_MODE }}
           CAMNECT_OCR_IMAGE_ID: ${{ vars.CAMNECT_OCR_IMAGE_ID }}
           RELEASE_SHA: ${{ github.sha }}
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
         with:
-          envs: CAMNECT_SERVER_IMAGE,RELEASE_SHA,DOCKER_USERNAME,DOCKER_PASSWORD,CAMNECT_OCR_MODE,CAMNECT_OCR_IMAGE_ID
+          envs: CAMNECT_SERVER_IMAGE,RELEASE_SHA,DOCKER_USERNAME,DOCKER_PASSWORD,CAMNECT_APP_MEMORY_MIB,CAMNECT_OCR_MODE,CAMNECT_OCR_IMAGE_ID
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USERNAME }}
           key: ${{ secrets.KEY }}
@@ -102,7 +103,7 @@ jobs:
             set -eu
             cd "$HOME/camnect-project"
             printf '%s' "$DOCKER_PASSWORD" | sudo docker login -u "$DOCKER_USERNAME" --password-stdin
-            sudo env CAMNECT_OCR_MODE="$CAMNECT_OCR_MODE" CAMNECT_OCR_IMAGE_ID="$CAMNECT_OCR_IMAGE_ID" \
+            sudo env CAMNECT_APP_MEMORY_MIB="$CAMNECT_APP_MEMORY_MIB" CAMNECT_OCR_MODE="$CAMNECT_OCR_MODE" CAMNECT_OCR_IMAGE_ID="$CAMNECT_OCR_IMAGE_ID" \
               CAMNECT_SERVER_IMAGE="$CAMNECT_SERVER_IMAGE" DOCKER_USERNAME="$DOCKER_USERNAME" \
               python3 "incoming/$RELEASE_SHA/.github/deploy/release.py" "incoming/$RELEASE_SHA"
       - name: Mark deployed image as latest

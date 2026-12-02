@@ -11,6 +11,14 @@ import release
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_memory_limit_accounts_for_workers_and_measured_peak(self):
+        mib = 1024 * 1024
+        self.assertEqual(release.app_memory_limit(700 * mib, 2000 * mib, True, None), str(875 * mib))
+        with self.assertRaises(ValueError):
+            release.app_memory_limit(700 * mib, 2000 * mib, True, "600")
+        with self.assertRaises(ValueError):
+            release.app_memory_limit(1000 * mib, 2000 * mib, True, None)
+
     def test_first_ocr_enable_requires_provisioned_digest(self):
         with self.assertRaisesRegex(ValueError, "full SHA-256"):
             release.configure_ocr({"CAMNECT_OCR_MODE": "enabled"}, {}, "", Path("."))
@@ -40,6 +48,7 @@ class ReleaseTest(unittest.TestCase):
 
             with (patch.object(release, "READER", "reader"),
                   patch.object(release, "CHECKSUM", release.digest("reader")),
+                  patch.object(release, "configure_memory"),
                   patch.object(release, "run", return_value=json.dumps([app])),
                   patch.object(release, "compose", side_effect=compose),
                   patch.dict(os.environ, {"CAMNECT_SERVER_IMAGE": "new@sha256:abc"}),
