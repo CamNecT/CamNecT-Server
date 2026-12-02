@@ -28,5 +28,13 @@ public interface EmailVerificationTokenRepository extends JpaRepository<EmailVer
     @Query("delete from EmailVerificationToken token where token.activeEmail = :activeEmail and token.usedAt is null")
     int deleteByActiveEmail(@Param("activeEmail") String activeEmail);
 
+    @Modifying
+    @Query("delete from EmailVerificationToken t where t.id = :id and t.deliveryPending = true and t.usedAt is null")
+    int discardPending(@Param("id") Long id);
+
+    @Modifying
+    @Query("update EmailVerificationToken t set t.deliveryPending = false where t.id = :id")
+    int markDelivered(@Param("id") Long id);
+
     void deleteByUser_UserId(Long userId);
 }

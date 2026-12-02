@@ -47,6 +47,13 @@ public class EmailVerificationToken {
     @JoinColumn(name = "user_id")
     private Users user;
 
+    @Column(name = "delivery_pending", nullable = false)
+    private boolean deliveryPending;
+
+    public void markDeliveryPending() {
+        deliveryPending = true;
+    }
+
     @Column(name = "code_hash", nullable = false, length = 64)
     private String codeHash;
 
@@ -89,7 +96,7 @@ public class EmailVerificationToken {
     }
 
     public boolean isExpired() { return isExpired(LocalDateTime.now()); }
-    public boolean isExpired(LocalDateTime now) { return now.isAfter(expiresAt); }
+    public boolean isExpired(LocalDateTime now) { return !now.isBefore(expiresAt); }
     public boolean isLocked() { return attemptCount >= MAX_ATTEMPTS; }
 
     public void markUsed() { markUsed(LocalDateTime.now()); }

@@ -25,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -66,8 +67,12 @@ public class EmailVerificationService {
      * 1차: 이메일만 받고 코드 발급/발송
      * - email 기준으로 미사용 토큰 정리 후 최신 1개만 유지
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public long sendSignupCode(String email) {
+        return deliver(transactionTemplate.execute(status -> issueSignupCode(email)));
+    }
+
+    private EmailVerificationCodeIssuedEvent issueSignupCode(String email) {
         String normalizedEmail = normalize(email);
         lockEmailBucket(normalizedEmail);
 
@@ -79,8 +84,12 @@ public class EmailVerificationService {
         return issueCodeUnlessCoolingDown(normalizedEmail, null);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public long sendPasswordResetCode(String username, String email) {
+        return deliver(transactionTemplate.execute(status -> issueResetCode(username, email)));
+    }
+
+    private EmailVerificationCodeIssuedEvent issueResetCode(String username, String email) {
         String normalizedUsername = normalize(username);
         String normalizedEmail = normalize(email);
 
@@ -213,7 +222,7 @@ public class EmailVerificationService {
         return unwrap(result);
     }
 
-    private long issueCodeUnlessCoolingDown(String email, Users tokenOwner) {
+    private EmailVerificationCodeIssuedEvent issueCodeUnlessCoolingDown(String email, Users tokenOwner) {
         LocalDateTime now = LocalDateTime.now(clock);
         String activeEmail = canonicalEmail(email);
         EmailVerificationToken activeToken = tokenRepository.findByActiveEmail(activeEmail).orElse(null);
@@ -221,11 +230,10 @@ public class EmailVerificationService {
                 && !activeToken.isExpired(now)
                 && isCoolingDown(activeToken, now)
                 && (activeToken.getUser() == null) == (tokenOwner == null)) {
-            if (tokenOwner != null) {
-                activeToken.linkUser(tokenOwner);
+            if (activeToken.isDeliveryPending()) {
+                throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED);
             }
-            // Keep the existing accepted-response contract without invalidating or re-mailing the current code.
-            return expirationMinutes;
+            return null;
         }
 
         // JPQL bulk delete executes before the IDENTITY insert, so the active-email unique guard cannot
@@ -236,12 +244,21 @@ public class EmailVerificationService {
         var purpose = tokenOwner == null ? EmailCodeVerifier.Purpose.SIGNUP : EmailCodeVerifier.Purpose.PASSWORD_RESET;
         EmailVerificationToken token = EmailVerificationToken.issue(email, tokenOwner,
                 verifier.create(activeEmail, purpose, rawCode), expirationMinutes, now);
+        token.markDeliveryPending();
         tokenRepository.save(token);
+        return new EmailVerificationCodeIssuedEvent(token.getId(), email, rawCode, expirationMinutes);
+    }
 
-        applicationEventPublisher.publishEvent(
-                new EmailVerificationCodeIssuedEvent(email, rawCode, expirationMinutes)
-        );
-
+    private long deliver(EmailVerificationCodeIssuedEvent issued) {
+        if (issued != null) {
+            try {
+                applicationEventPublisher.publishEvent(issued);
+            } catch (RuntimeException failure) {
+                transactionTemplate.execute(status -> tokenRepository.discardPending(issued.tokenId()));
+                throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED);
+            }
+            transactionTemplate.execute(status -> tokenRepository.markDelivered(issued.tokenId()));
+        }
         return expirationMinutes;
     }
 

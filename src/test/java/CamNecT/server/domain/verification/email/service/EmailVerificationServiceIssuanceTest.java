@@ -231,6 +231,24 @@ class EmailVerificationServiceIssuanceTest {
         verify(tokenRepository, never()).findByActiveEmailForUpdate(ACTIVE_EMAIL);
     }
 
+    @Test
+    void failedDeliveryDiscardsOnlyTheIssuedCode() {
+        stubBucket(EMAIL);
+        when(tokenRepository.save(any())).thenAnswer(invocation -> {
+            EmailVerificationToken token = invocation.getArgument(0);
+            ReflectionTestUtils.setField(token, "id", 71L);
+            return token;
+        });
+        org.mockito.Mockito.doThrow(new IllegalStateException("transport unavailable"))
+                .when(applicationEventPublisher).publishEvent(any(EmailVerificationCodeIssuedEvent.class));
+
+        assertThatThrownBy(() -> service.sendSignupCode(EMAIL))
+                .isInstanceOfSatisfying(CustomException.class, ex -> assertThat(ex.getErrorCode()).isEqualTo(
+                        CamNecT.server.global.common.response.errorcode.bydomains.VerificationErrorCode.MAIL_SEND_FAILED));
+        verify(tokenRepository).discardPending(71L);
+        verify(tokenRepository, never()).markDelivered(71L);
+    }
+
     private short stubBucket(String email) {
         short bucketId = bucketFor(email);
         when(lockBucketRepository.findByIdForUpdate(bucketId)).thenReturn(Optional.of(
