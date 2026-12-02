@@ -208,6 +208,8 @@ public class PresignEngine {
 
         // 2) temp -> final COPY (이 단계에서 temp는 아직 지우지 않음)
         if (!finalKey.equals(tempKey)) {
+            // S3 can finish a copy even when its success response never reaches this process.
+            registerTxCleanup(t.getId(), tempKey, finalKey);
             try {
                 CopyObjectRequest copyReq = CopyObjectRequest.builder()
                         .sourceBucket(s3Props.bucket())
@@ -226,9 +228,6 @@ public class PresignEngine {
                 }
                 throw new CustomException(StorageErrorCode.STORAGE_MOVE_FAILED, e);
             }
-
-            // 3) 트랜잭션 결과에 따라 cleanup
-            registerTxCleanup(t.getId(), tempKey, finalKey);
 
             // 4) 티켓의 storageKey를 final로 갱신
             t.updateStorageKey(finalKey);

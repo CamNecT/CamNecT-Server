@@ -148,6 +148,46 @@ class PresignEngineConsumeLockingTest {
         }
     }
 
+    @Test
+    void lostCopyResponseCleansOnlyThatCandidateAndPreservesTheSourceForRetry() {
+        var pending = stubPendingTicket();
+        stubHead("original");
+        Set<String> stored = ConcurrentHashMap.newKeySet();
+        stored.add(TEMP_KEY);
+        when(s3.copyObject(any(CopyObjectRequest.class))).thenAnswer(invocation -> {
+            CopyObjectRequest request = invocation.getArgument(0);
+            stored.add(request.destinationKey());
+            throw S3Exception.builder().statusCode(503).build();
+        }).thenAnswer(invocation -> {
+            CopyObjectRequest request = invocation.getArgument(0);
+            stored.add(request.destinationKey());
+            return null;
+        });
+        when(s3.deleteObject(any(DeleteObjectRequest.class))).thenAnswer(invocation -> {
+            DeleteObjectRequest delete = invocation.getArgument(0);
+            stored.remove(delete.key());
+            return null;
+        });
+
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            assertConsumeFailsWith(StorageErrorCode.STORAGE_MOVE_FAILED, 1L, UploadPurpose.REPORT_EVIDENCE, 10L);
+            assertThat(stored).hasSize(2);
+            assertThat(pending.getStatus()).isEqualTo(UploadTicket.Status.PENDING);
+            TransactionSynchronizationManager.getSynchronizations().getFirst()
+                    .afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+        assertThat(stored).containsExactly(TEMP_KEY);
+
+        var retry = consumeInTransaction();
+        retry.cleanup().afterCommit();
+        retry.cleanup().afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+        assertThat(stored).containsExactly(retry.key());
+    }
+
     private record Attempt(String key, TransactionSynchronization cleanup) {}
 
     private Attempt consumeInTransaction() {
