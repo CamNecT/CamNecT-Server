@@ -204,12 +204,13 @@ public class ReportService {
             reportTargetResolver.validateStoredCase(reportCase, submissions);
             reportCase.decideCategory(request.decidedCategory());
             PenaltyType penaltyType = userReportPenaltyService.applyPenalty(reportCase);
-            deleteReportedContent(userId, reportCase);
             reportCase.resolve(userId, request.decidedCategory(), penaltyType, request.reason(), now);
             submissions.forEach(report -> {
                 report.applyPenalty(penaltyType);
                 report.updateStatus(ReportStatus.RESOLVED);
             });
+            // Bulk deletion can clear the persistence context after flushing pending decisions.
+            deleteReportedContent(userId, reportCase);
             return;
         }
 

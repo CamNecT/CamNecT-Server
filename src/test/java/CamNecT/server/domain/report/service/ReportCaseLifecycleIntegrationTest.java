@@ -75,6 +75,35 @@ class ReportCaseLifecycleIntegrationTest {
     @Autowired ReportEvidenceRepository evidence;
     @Autowired UserReportPenaltyRepository penalties;
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void approvalOfPublishedCommunityPostCommitsDecisionAndPenaltyTogether() {
+        var admin = users.saveAndFlush(Users.builder().username(UUID.randomUUID().toString())
+                .passwordHash("unused").name("admin").status(UserStatus.ACTIVE).role(UserRole.ADMIN).build());
+        var author = user();
+        var board = boards.findByCode(BoardCode.INFO).orElseGet(() -> boards.save(Boards.of(BoardCode.INFO, "정보")));
+        var post = posts.saveAndFlush(Posts.create(board, author, "title", "content", false));
+        var reportId = service.createReport(user().getUserId(), new ReportCreateRequest(author.getUserId(),
+                post.getId(), TargetType.COMMUNITY, ReportCategory.OTHER, "title", "context", List.of()));
+        long caseId = reports.findById(reportId).orElseThrow().getReportCase().getCaseId();
+
+        service.processReport(admin.getUserId(), caseId,
+                new ReportProcessRequest(ReportStatus.RESOLVED, ReportCategory.OTHER, "reviewed"));
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            assertThat(jdbc.queryForObject("SELECT status FROM posts WHERE post_id = ?", String.class, post.getId()))
+                    .isEqualTo("DELETED");
+            assertThat(penalties.countByUser_UserId(author.getUserId())).isOne();
+            var savedCase = cases.findById(caseId).orElseThrow();
+            var savedSubmission = reports.findById(reportId).orElseThrow();
+            org.assertj.core.api.SoftAssertions.assertSoftly(checks -> {
+                checks.assertThat(savedCase.getStatus()).as("case status").isEqualTo(ReportStatus.RESOLVED);
+                checks.assertThat(savedSubmission.getStatus()).as("submission status").isEqualTo(ReportStatus.RESOLVED);
+                checks.assertThat(savedSubmission.getAppliedPenalty()).as("submission penalty").isEqualTo(PenaltyType.WARNING);
+            });
+        });
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
