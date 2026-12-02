@@ -38,6 +38,11 @@ public class ChatStompInterceptor implements ChannelInterceptor {
     @Override
     public Message<?> preSend(@NonNull Message<?> message, @NonNull MessageChannel channel) {
         StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+        if (accessor != null && accessor.getCommand() != StompCommand.DISCONNECT
+                && accessor.getSessionAttributes() != null
+                && Boolean.TRUE.equals(accessor.getSessionAttributes().get(ChatWebSocketSession.PROTOCOL_CLOSING))) {
+            return null;
+        }
 
         if (accessor != null && StompCommand.CONNECT.equals(accessor.getCommand())) {
 
