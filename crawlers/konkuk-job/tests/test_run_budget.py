@@ -110,9 +110,14 @@ class ResumeTests(unittest.TestCase):
         self.client.error['3'] = RunBudgetReached('TIME_BUDGET')
         first = run(self.client, self.store)
         self.assertEqual('TIME_BUDGET', first['stopReason'])
-        with self.assertRaisesRegex(SourceError, 'fresh run budget'):
+        with self.assertRaisesRegex(SourceError, 'Some articles failed'):
             run(self.client, self.store)
-        self.assertEqual(['3', '2', '1'], self.store.get_pending())
+        self.assertEqual(['2', '1'], self.store.get_pending())
+        self.assertEqual('budget', self.store.get_failure('3')['phase'])
+        self.client.visits.clear()
+        run(self.client, self.store)
+        self.assertIn('2', self.client.visits)
+        self.assertNotIn('3', self.client.visits)
 
     def test_exact_exhaustion_stops_before_next_download(self):
         self.client.files['3.jpg'] = b'GIF89abc'

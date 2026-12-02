@@ -185,12 +185,15 @@ def run(client, store, max_articles=20, max_pages=20, seconds=480, publisher=Non
         except RunBudgetReached as exc:
             summary['stopReason'] = str(exc)
             pending = batch[index:] + pending
+            if index == 0 and previous[:1] == pending[:1]:
+                stalled = pending.pop(0)
+                error = f'Resumed article {stalled} exhausted a fresh run budget again'
+                store.record_failure(stalled, 'budget', error)
+                summary['articleErrors'].append({'articleId': stalled, 'error': error})
         if previous != pending:
             store.save_pending(previous, pending)
         if pending:
             summary.update(nextArticleId=pending[0], pendingCount=len(pending))
-        if summary.get('stopReason') and index == 0 and previous[:1] == pending[:1]:
-            raise SourceError(f'Resumed article {pending[0]} exhausted a fresh run budget again')
         if summary['articleErrors'] or summary['publicationErrors']:
             raise SourceError('Some articles failed; healthy articles completed; see run report')
         summary['status'] = 'SUCCESS'
