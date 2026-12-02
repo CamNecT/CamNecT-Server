@@ -23,7 +23,7 @@ class NoRedirect(HTTPRedirectHandler):
         raise NotificationError('Discord redirect rejected')
 
 
-def make_payload(event, *, topic_arn, alarm_arn):
+def make_payload(event, *, topic_arn, alarm_arn, scheduled_alarm_arn=''):
     records = event.get('Records') if isinstance(event, dict) else None
     if not isinstance(records, list) or len(records) != 1:
         raise NotificationError('Expected one SNS notification')
@@ -35,6 +35,9 @@ def make_payload(event, *, topic_arn, alarm_arn):
         raise NotificationError('Unexpected SNS topic')
     try:
         alarm = json.loads(sns['Message'])
+        missed = bool(scheduled_alarm_arn and alarm['AlarmArn'] == scheduled_alarm_arn)
+        if missed:
+            alarm_arn = scheduled_alarm_arn
         account = alarm_arn.split(':')[4]
         region = alarm_arn.split(':')[3]
         name = alarm_arn.split(':alarm:', 1)[1]
@@ -59,6 +62,10 @@ def make_payload(event, *, topic_arn, alarm_arn):
     detail = ('수집·자동 게시 실행에 오류가 발생했습니다. 실행 기록을 확인해 주세요.'
               if state == 'ALARM' else
               'CloudWatch 오류 지표가 정상 범위로 돌아왔습니다. 다음 수집 성공 여부는 실행 기록에서 확인해 주세요.')
+    if missed:
+        title = '크롤러 정기 실행 누락' if state == 'ALARM' else '크롤러 정기 실행 재개'
+        detail = ('두 주기 연속 수집 완료 기록이 없습니다. 스케줄과 실행 기록을 확인해 주세요.'
+                  if state == 'ALARM' else '정기 수집 완료 기록이 다시 집계되었습니다.')
     if test:
         title = '연결 테스트 / 실제 장애 아님'
         detail = '크롤러 장애 알림 경로(SNS → Lambda → Discord)를 확인했습니다.'
@@ -112,7 +119,8 @@ def handler(event, context):
     if context.invoked_function_arn.split(':')[4] != os.environ['EXPECTED_ACCOUNT_ID']:
         raise NotificationError('Unexpected AWS account')
     payload = make_payload(event, topic_arn=os.environ['ALARM_TOPIC_ARN'],
-                           alarm_arn=os.environ['CRAWLER_ALARM_ARN'])
+                           alarm_arn=os.environ['CRAWLER_ALARM_ARN'],
+                           scheduled_alarm_arn=os.environ.get('SCHEDULED_SUCCESS_ALARM_ARN', ''))
     if payload is None:
         return {'status': 'IGNORED'}
     try:

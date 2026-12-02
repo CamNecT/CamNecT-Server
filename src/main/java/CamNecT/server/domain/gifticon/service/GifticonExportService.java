@@ -26,14 +26,32 @@ public class GifticonExportService {
     private final GifticonPurchaseRepository purchaseRepository;
     private final GifticonExportBatchRepository batchRepository;
     private final Clock clock;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Value("${app.gifticon.export-dir:/tmp/gifticon-exports}")
     private String exportDir;
 
     @Transactional
-    public GifticonExportBatch exportRequestedPurchasesToXlsx() {
+    public Long openExportWindow() {
+        Long throughId = purchaseRepository.findLastUnbatchedId();
+        if (throughId != null) {
+            jdbc.update("""
+                    INSERT INTO gifticon_export_window (id, through_id) VALUES (1, ?)
+                    ON DUPLICATE KEY UPDATE through_id = GREATEST(through_id, ?)
+                    """, throughId, throughId);
+        }
+        return throughId;
+    }
+
+    @Transactional(readOnly = true)
+    public Long currentExportWindow() {
+        return jdbc.queryForObject("SELECT MAX(through_id) FROM gifticon_export_window", Long.class);
+    }
+
+    @Transactional
+    public GifticonExportBatch exportRequestedPurchasesToXlsx(long throughId) {
         List<GifticonPurchase> targets = purchaseRepository.findNextUnbatchedForExport(
-                PageRequest.of(0, MAX_BATCH_SIZE)
+                throughId, PageRequest.of(0, MAX_BATCH_SIZE)
         );
         if (targets.isEmpty()) return null;
 

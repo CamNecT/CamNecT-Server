@@ -36,8 +36,13 @@ public class ChatStompErrorHandler extends StompSubProtocolErrorHandler {
         errorHeaderAccessor.setContentLength(payload.length);
         errorHeaderAccessor.setMessage(response.message());
 
-        log.warn("[chat-stomp-error] operation={} status={} code={} roomId={}",
-                response.operation(), response.status(), response.code(), response.roomId());
+        if (response.status() >= 500) {
+            log.error("[chat-stomp-error] operation={} status={} code={}",
+                    response.operation(), response.status(), response.code());
+        } else {
+            log.warn("[chat-stomp-error] operation={} status={} code={}",
+                    response.operation(), response.status(), response.code());
+        }
         return MessageBuilder.createMessage(payload, errorHeaderAccessor.getMessageHeaders());
     }
 

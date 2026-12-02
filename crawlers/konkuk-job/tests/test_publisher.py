@@ -46,6 +46,12 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(1, result['published'])
         self.assertEqual({}, self.store.get_failure('3'))
 
+    def test_older_mapping_receipt_cannot_replace_newer_revision(self):
+        current = {'sourceVersion': 1, 'revision': 1002}
+        self.store.save_publication('1', current)
+        self.store.save_publication('1', {'sourceVersion': 1})
+        self.assertEqual(current, self.store.get_publication('1'))
+
     def test_invalid_publication_json_has_no_receipt(self):
         for body in (b'<html>gateway error</html>', b'[]', b'{"status":200,"data":null}'):
             response = self.response()
@@ -97,14 +103,14 @@ class PublisherTests(unittest.TestCase):
 
     def response(self, status='CREATED'):
         response = Mock()
-        response.read.return_value = json.dumps({'status': 200, 'data': {'status': status, 'activityId': 42, 'revision': 1001}}).encode()
+        response.read.return_value = json.dumps({'status': 200, 'data': {'status': status, 'activityId': 42, 'revision': 1002}}).encode()
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         return response
 
     def test_unknown_dates_publish_with_source_and_no_invented_deadline(self):
         payload = make_payload(self.record, 1, self.store)
-        self.assertEqual(1001, payload['revision'])
+        self.assertEqual(1002, payload['revision'])
         self.assertIn('신청기간은 원문에서 확인', payload['content'])
         self.assertIn(self.record['sourceUrl'], payload['content'])
         self.assertIsNone(payload['applyEndDate'])

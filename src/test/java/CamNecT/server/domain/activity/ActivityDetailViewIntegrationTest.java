@@ -1,6 +1,7 @@
 package CamNecT.server.domain.activity;
 
 import CamNecT.server.domain.activity.model.enums.ActivityCategory;
+import CamNecT.server.domain.activity.dto.request.RecruitmentApplyRequest;
 import CamNecT.server.domain.activity.model.comment.ActivityComment;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.recruitment.TeamRecruitment;
@@ -12,6 +13,7 @@ import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.ActivityErrorCode;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.model.ChatRoom;
+import CamNecT.server.domain.chat.service.ChatService;
 import CamNecT.server.domain.report.dto.request.ReportProcessRequest;
 import CamNecT.server.domain.report.dto.request.ReportCreateRequest;
 import CamNecT.server.domain.report.model.*;
@@ -55,6 +57,50 @@ class ActivityDetailViewIntegrationTest {
     @Autowired ReportService reports;
     @Autowired ActivityService activities;
     @Autowired RecruitmentService recruitments;
+    @Autowired ChatService chats;
+
+    @Test
+    void expiredRecruitmentRejectsApplicationWithoutCreatingARequest() {
+        Users owner = createUser(UserRole.USER);
+        Users applicant = createUser(UserRole.USER);
+        var activity = ExternalActivity.builder().user(owner).category(ActivityCategory.EXTERNAL).title("활동").build();
+        em.persist(activity);
+        var expired = TeamRecruitment.builder().activityId(activity.getActivityId())
+                .userId(owner.getUserId()).title("모집").content("모집")
+                .recruitDeadline(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).minusDays(1)).build();
+        em.persist(expired);
+        assertThatThrownBy(() -> recruitments.applyToTeam(applicant.getUserId(), expired.getRecruitId(),
+                new RecruitmentApplyRequest("지원"))).isInstanceOfSatisfying(CustomException.class,
+                ex -> assertThat(ex.getErrorCode()).isEqualTo(ActivityErrorCode.RECRUITMENT_CLOSED));
+    }
+
+    @Test
+    void rejectingTeamRequestUpdatesItsApplicationStatus() {
+        Users owner = createUser(UserRole.USER);
+        Users applicant = createUser(UserRole.USER);
+        var activity = ExternalActivity.builder().user(owner).category(ActivityCategory.EXTERNAL)
+                .title("활동").build();
+        em.persist(activity);
+        var recruitment = TeamRecruitment.builder().activityId(activity.getActivityId())
+                .userId(owner.getUserId()).title("팀원 모집").content("모집 본문")
+                .recruitDeadline(LocalDate.now().plusDays(1)).build();
+        em.persist(recruitment);
+
+        Long applicationId = recruitments.applyToTeam(applicant.getUserId(), recruitment.getRecruitId(),
+                new RecruitmentApplyRequest("지원합니다"));
+        Long requestId = em.createQuery(
+                        "select r.id from ChatRequest r where r.recruitmentId = :recruitmentId and r.requester.userId = :applicantId",
+                        Long.class)
+                .setParameter("recruitmentId", recruitment.getRecruitId())
+                .setParameter("applicantId", applicant.getUserId())
+                .getSingleResult();
+        chats.respondToRequest(requestId, owner.getUserId(), false);
+        em.flush();
+        em.clear();
+
+        assertThat(em.find(ChatRequest.class, requestId).getStatus()).isEqualTo(ChatRequest.RequestStatus.REJECTED);
+        assertThat(em.find(TeamApplication.class, applicationId).getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+    }
 
     @Test
     void ordinaryActivityDeletionStillHonorsHiddenChildRecruitments() {

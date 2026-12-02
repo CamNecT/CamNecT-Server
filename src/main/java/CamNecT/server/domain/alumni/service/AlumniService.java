@@ -63,7 +63,7 @@ public class AlumniService {
         }
 
         // 2. Profile 조회
-        Map<Long, UserProfile> profileMap = userProfileRepository.findAllByUserIdIn(targetIds).stream()
+        Map<Long, UserProfile> profileMap = userProfileRepository.findAllByUserIdInWithUser(targetIds).stream()
                 .collect(Collectors.toMap(UserProfile::getUserId, p -> p));
 
         // 3. Tags 조회

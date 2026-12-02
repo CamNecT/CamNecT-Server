@@ -230,14 +230,15 @@ class PortfolioThumbnailUploadIntegrationTest {
         @Bean
         PresignEngine presignEngine(S3Presigner signer, S3Client s3, UploadTicketRepository tickets) {
             return new PresignEngine(signer, s3, new S3Props("test-bucket", "ap-northeast-2", "camnect"),
-                    new PresignProps(600, 300), tickets, Clock.systemDefaultZone());
+                    new PresignProps(600, 300), tickets, Clock.systemDefaultZone(),
+                    mock(CamNecT.server.global.storage.service.StorageCommitLookup.class));
         }
 
         @Bean
         PortfolioAttachmentService attachments(AccountAccessGuard guard, PresignEngine engine,
                                                 UploadTicketRepository tickets, S3Client s3) {
             var methods = new GlobalPresignMethods(s3, new S3Props("test-bucket", "ap-northeast-2", "camnect"),
-                    mock(FileStorage.class));
+                    mock(FileStorage.class), mock(CamNecT.server.global.storage.service.StorageCommitLookup.class));
             return new PortfolioAttachmentService(guard, engine, tickets, methods,
                     new PortfolioAssetProps(10, 10, List.of("image/png", "application/pdf")),
                     new PortfolioThumbnailProps(10));

@@ -10,6 +10,7 @@ import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.domain.verification.email.event.EmailVerificationCodeIssuedEvent;
 import CamNecT.server.domain.verification.email.model.EmailVerificationLockBucket;
 import CamNecT.server.domain.verification.email.model.EmailVerificationToken;
+import CamNecT.server.domain.verification.email.model.EmailTokenFixtures;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationLockBucketRepository;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationTokenRepository;
 import CamNecT.server.global.jwt.util.JwtUtil;
@@ -64,6 +65,7 @@ class EmailVerificationServiceIssuanceTest {
     @Mock PasswordService passwordService;
     @Mock JwtUtil jwtUtil;
     @Mock ApplicationEventPublisher applicationEventPublisher;
+    @Mock CamNecT.server.domain.auth.limit.AuthMailRetryBudget retryBudget;
     @Mock TransactionTemplate transactionTemplate;
 
     private EmailVerificationService service;
@@ -79,7 +81,7 @@ class EmailVerificationServiceIssuanceTest {
                 jwtUtil,
                 applicationEventPublisher,
                 transactionTemplate,
-                CLOCK
+                CLOCK, EmailTokenFixtures.VERIFIER, retryBudget
         );
         ReflectionTestUtils.setField(service, "expirationMinutes", 30L);
         ReflectionTestUtils.setField(service, "resendCooldownSeconds", 60L);
@@ -92,14 +94,14 @@ class EmailVerificationServiceIssuanceTest {
     @Test
     void signupResendWithinCooldownKeepsCurrentCodeAndResponseContract() {
         short bucketId = stubBucket(EMAIL);
-        EmailVerificationToken latest = EmailVerificationToken.issueForEmail(
+        EmailVerificationToken latest = EmailTokenFixtures.legacy(
                 EMAIL,
                 CODE,
                 30,
                 LocalDateTime.now(CLOCK).minusSeconds(30)
         );
         when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
-        when(tokenRepository.findByActiveEmail(ACTIVE_EMAIL)).thenReturn(Optional.of(latest));
+        when(tokenRepository.findByActiveEmailForUpdate(ACTIVE_EMAIL)).thenReturn(Optional.of(latest));
 
         long expiresMinutes = service.sendSignupCode(EMAIL);
 
@@ -107,7 +109,7 @@ class EmailVerificationServiceIssuanceTest {
         InOrder order = inOrder(lockBucketRepository, userRepository, tokenRepository);
         order.verify(lockBucketRepository).findByIdForUpdate(bucketId);
         order.verify(userRepository).existsByEmail(EMAIL);
-        order.verify(tokenRepository).findByActiveEmail(ACTIVE_EMAIL);
+        order.verify(tokenRepository).findByActiveEmailForUpdate(ACTIVE_EMAIL);
         verify(tokenRepository, never()).deleteByActiveEmail(ACTIVE_EMAIL);
         verify(tokenRepository, never()).save(any());
         verify(applicationEventPublisher, never())
@@ -117,14 +119,14 @@ class EmailVerificationServiceIssuanceTest {
     @Test
     void signupResendAtCooldownBoundaryIssuesOneReplacement() {
         stubBucket(EMAIL);
-        EmailVerificationToken latest = EmailVerificationToken.issueForEmail(
+        EmailVerificationToken latest = EmailTokenFixtures.legacy(
                 EMAIL,
                 CODE,
                 30,
                 LocalDateTime.now(CLOCK).minusSeconds(60)
         );
         when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
-        when(tokenRepository.findByActiveEmail(ACTIVE_EMAIL)).thenReturn(Optional.of(latest));
+        when(tokenRepository.findByActiveEmailForUpdate(ACTIVE_EMAIL)).thenReturn(Optional.of(latest));
         when(tokenRepository.deleteByActiveEmail(ACTIVE_EMAIL)).thenReturn(1);
         when(tokenRepository.save(any(EmailVerificationToken.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -143,20 +145,21 @@ class EmailVerificationServiceIssuanceTest {
                 ArgumentCaptor.forClass(EmailVerificationCodeIssuedEvent.class);
         verify(applicationEventPublisher).publishEvent(eventCaptor.capture());
         assertThat(eventCaptor.getValue().email()).isEqualTo(EMAIL);
-        assertThat(issued.matchesCode(eventCaptor.getValue().code())).isTrue();
+        assertThat(EmailTokenFixtures.VERIFIER.matches(issued.getCodeHash(), ACTIVE_EMAIL,
+                CamNecT.server.domain.verification.email.model.EmailCodeVerifier.Purpose.SIGNUP, eventCaptor.getValue().code())).isTrue();
     }
 
     @Test
     void expiredTokenBypassesCooldown() {
         stubBucket(EMAIL);
-        EmailVerificationToken activeToken = EmailVerificationToken.issueForEmail(
+        EmailVerificationToken activeToken = EmailTokenFixtures.legacy(
                 EMAIL,
                 CODE,
                 0,
                 LocalDateTime.now(CLOCK).minusSeconds(30)
         );
         when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
-        when(tokenRepository.findByActiveEmail(ACTIVE_EMAIL)).thenReturn(Optional.of(activeToken));
+        when(tokenRepository.findByActiveEmailForUpdate(ACTIVE_EMAIL)).thenReturn(Optional.of(activeToken));
         when(tokenRepository.save(any(EmailVerificationToken.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -170,7 +173,7 @@ class EmailVerificationServiceIssuanceTest {
     @Test
     void lockedTokenCannotBypassTheIssuanceCooldown() {
         stubBucket(EMAIL);
-        EmailVerificationToken locked = EmailVerificationToken.issueForEmail(
+        EmailVerificationToken locked = EmailTokenFixtures.legacy(
                 EMAIL,
                 CODE,
                 30,
@@ -180,7 +183,7 @@ class EmailVerificationServiceIssuanceTest {
             locked.increaseAttempt();
         }
         when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
-        when(tokenRepository.findByActiveEmail(ACTIVE_EMAIL)).thenReturn(Optional.of(locked));
+        when(tokenRepository.findByActiveEmailForUpdate(ACTIVE_EMAIL)).thenReturn(Optional.of(locked));
 
         assertThat(service.sendSignupCode(EMAIL)).isEqualTo(30L);
 
@@ -198,7 +201,7 @@ class EmailVerificationServiceIssuanceTest {
         when(userRepository.findUserIdByUsername(USERNAME)).thenReturn(Optional.of(user.getUserId()));
         when(userRepository.findByIdForUpdate(user.getUserId())).thenReturn(Optional.of(user));
         short bucketId = stubBucket(EMAIL);
-        when(tokenRepository.findByActiveEmail(ACTIVE_EMAIL)).thenReturn(Optional.empty());
+        when(tokenRepository.findByActiveEmailForUpdate(ACTIVE_EMAIL)).thenReturn(Optional.empty());
         when(tokenRepository.save(any(EmailVerificationToken.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -207,7 +210,7 @@ class EmailVerificationServiceIssuanceTest {
         InOrder order = inOrder(userRepository, lockBucketRepository, tokenRepository);
         order.verify(userRepository).findByIdForUpdate(user.getUserId());
         order.verify(lockBucketRepository).findByIdForUpdate(bucketId);
-        order.verify(tokenRepository).findByActiveEmail(ACTIVE_EMAIL);
+        order.verify(tokenRepository).findByActiveEmailForUpdate(ACTIVE_EMAIL);
 
         ArgumentCaptor<EmailVerificationToken> tokenCaptor =
                 ArgumentCaptor.forClass(EmailVerificationToken.class);
@@ -227,6 +230,43 @@ class EmailVerificationServiceIssuanceTest {
         order.verify(lockBucketRepository).findByIdForUpdate(bucketId);
         order.verify(userRepository).existsByEmail(EMAIL);
         verify(tokenRepository, never()).findByActiveEmailForUpdate(ACTIVE_EMAIL);
+    }
+
+    @Test
+    void failedDeliverySchedulesOnlyTheIssuedCode() {
+        stubBucket(EMAIL);
+        when(tokenRepository.save(any())).thenAnswer(invocation -> {
+            EmailVerificationToken token = invocation.getArgument(0);
+            ReflectionTestUtils.setField(token, "id", 71L);
+            return token;
+        });
+        org.mockito.Mockito.doThrow(new IllegalStateException("transport unavailable"))
+                .when(applicationEventPublisher).publishEvent(any(EmailVerificationCodeIssuedEvent.class));
+
+        assertThatThrownBy(() -> service.sendSignupCode(EMAIL))
+                .isInstanceOfSatisfying(CustomException.class, ex -> assertThat(ex.getErrorCode()).isEqualTo(
+                        CamNecT.server.global.common.response.errorcode.bydomains.VerificationErrorCode.MAIL_SEND_FAILED));
+        verify(tokenRepository).scheduleRetry(71L, 1, LocalDateTime.now(CLOCK).plusSeconds(15));
+        verify(tokenRepository, never()).markDelivered(71L);
+    }
+
+    @Test
+    void retryWorkerDeliversTheSameUnexpiredCodeAfterRestart() {
+        var purpose = CamNecT.server.domain.verification.email.model.EmailCodeVerifier.Purpose.SIGNUP;
+        String verifier = EmailTokenFixtures.VERIFIER.issue(ACTIVE_EMAIL, purpose);
+        LocalDateTime now = LocalDateTime.now(CLOCK);
+        var token = EmailVerificationToken.issue(EMAIL, null, verifier, 30, now.minusMinutes(3));
+        ReflectionTestUtils.setField(token, "id", 72L);
+        token.claimDelivery(now.minusMinutes(3));
+        when(tokenRepository.findDueDeliveries(any(), any())).thenReturn(java.util.List.of(72L));
+        when(tokenRepository.lockDelivery(72L)).thenReturn(Optional.of(token));
+        when(retryBudget.reserve()).thenReturn(true);
+        service.retryPendingDeliveries();
+        var event = ArgumentCaptor.forClass(EmailVerificationCodeIssuedEvent.class);
+        verify(applicationEventPublisher).publishEvent(event.capture());
+        assertThat(event.getValue().attempt()).isEqualTo(2);
+        assertThat(event.getValue().code()).isEqualTo(EmailTokenFixtures.VERIFIER.deliveryCode(verifier, ACTIVE_EMAIL, purpose));
+        verify(tokenRepository).markDelivered(72L);
     }
 
     private short stubBucket(String email) {

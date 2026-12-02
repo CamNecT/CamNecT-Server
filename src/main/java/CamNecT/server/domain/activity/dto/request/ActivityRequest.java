@@ -1,11 +1,14 @@
 package CamNecT.server.domain.activity.dto.request;
 
 import CamNecT.server.domain.activity.model.enums.ActivityCategory;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 public record ActivityRequest(
@@ -21,4 +24,9 @@ public record ActivityRequest(
         String thumbnailKey,
         List<String> attachmentKey
 ) {
+    @AssertTrue(message = "본문은 UTF-8 기준 65535바이트 이하여야 합니다.")
+    @JsonIgnore
+    public boolean isContentSizeValid() {
+        return content == null || content.getBytes(StandardCharsets.UTF_8).length <= 65535;
+    }
 }

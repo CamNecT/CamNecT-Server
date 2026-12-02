@@ -53,12 +53,12 @@ public class PortfolioProject {
     @Builder.Default
     private boolean isFavorite = false;
 
-    @Column(name = "assigned_role", nullable = false)
+    @Column(name = "assigned_role", nullable = false, length = 1024)
     @Convert(converter = StringListConverter.class)
     @Builder.Default
     private List<String> assignedRole = new ArrayList<>();
 
-    @Column(name = "tech_stack", nullable = false, length = 512)
+    @Column(name = "tech_stack", nullable = false, length = 4096)
     @Convert(converter = StringListConverter.class)
     @Builder.Default
     private List<String> techStack = new ArrayList<>();

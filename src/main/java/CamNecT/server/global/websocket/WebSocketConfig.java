@@ -4,21 +4,22 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.scheduling.TaskScheduler;
-import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
 @Configuration
 @RequiredArgsConstructor
-@EnableWebSocketMessageBroker
+@Import(ChatBrokerConfiguration.class)
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final ChatStompInterceptor chatStompInterceptor;
     private final ChatStompErrorHandler chatStompErrorHandler;
+    private final ChatSocketSessions socketSessions;
     private TaskScheduler messageBrokerTaskScheduler;
 
     @Autowired
@@ -58,6 +59,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                         "https://camnect-web.vercel.app",
                         "http://localhost:5173"
                 );
+    }
+
+    @Override
+    public void configureWebSocketTransport(org.springframework.web.socket.config.annotation.WebSocketTransportRegistration registration) {
+        registration.addDecoratorFactory(socketSessions);
+    }
+
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        registration.interceptors(socketSessions);
     }
 
     @Override

@@ -77,6 +77,7 @@ public interface TagGraphBatchRepository extends Repository<TagRelation, TagRela
                    COUNT(DISTINCT eat.activity_id) AS ins_doc_count,
                    :now AS ins_updated_at
             FROM external_activity_tags eat
+            JOIN external_activities ea ON ea.activity_id = eat.activity_id AND ea.moderation_hidden = false
             JOIN tags t ON t.tag_id = eat.tag_id
             WHERE t.tag_category_id NOT IN (7,8)
               AND t.active = 1
@@ -243,6 +244,7 @@ public interface TagGraphBatchRepository extends Repository<TagRelation, TagRela
         tag_cnt AS (
           SELECT eat.tag_id, COUNT(DISTINCT eat.activity_id) AS cnt
           FROM external_activity_tags eat
+          JOIN external_activities ea ON ea.activity_id = eat.activity_id AND ea.moderation_hidden = false
           JOIN tags t ON t.tag_id = eat.tag_id
           WHERE t.tag_category_id NOT IN (7,8)
             AND t.active = 1
@@ -253,6 +255,7 @@ public interface TagGraphBatchRepository extends Repository<TagRelation, TagRela
                  b.tag_id AS tag_b,
                  COUNT(DISTINCT a.activity_id) AS co
           FROM external_activity_tags a
+          JOIN external_activities ea ON ea.activity_id = a.activity_id AND ea.moderation_hidden = false
           JOIN tags ta ON ta.tag_id = a.tag_id
           JOIN external_activity_tags b
             ON a.activity_id = b.activity_id
@@ -317,6 +320,10 @@ public interface TagGraphBatchRepository extends Repository<TagRelation, TagRela
           AND updated_at < :cutoff
         """, nativeQuery = true)
     int cleanupProfileRelations(@Param("cutoff") Timestamp cutoff);
+
+    @Modifying
+    @Query(value = "DELETE FROM tag_stats WHERE updated_at < :cutoff AND context IN ('PROFILE', 'POST_COMMUNITY', 'POST_ACTIVITY')", nativeQuery = true)
+    int cleanupStats(@Param("cutoff") Timestamp cutoff);
 
     @Modifying
     @Transactional

@@ -30,6 +30,14 @@ public interface GifticonExportBatchRepository extends JpaRepository<GifticonExp
             Pageable pageable
     );
 
+    @Query("""
+            select b.id from GifticonExportBatch b
+            where b.deliveryStatus = :status and b.lastAttemptAt <= :cutoff
+            order by b.lastAttemptAt, b.id
+            """)
+    List<Long> findStaleBatchIds(@Param("status") GifticonExportDeliveryStatus status,
+                                @Param("cutoff") LocalDateTime cutoff, Pageable page);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from GifticonExportBatch b where b.id = :batchId")
     Optional<GifticonExportBatch> findByIdForDelivery(@Param("batchId") Long batchId);

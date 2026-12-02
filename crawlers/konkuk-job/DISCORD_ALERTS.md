@@ -5,6 +5,8 @@
 
 ## 구성
 
+활성 스케줄은 두 게시판이 모두 끝난 회차를 별도 성공 지표에 남긴다. 6시간 주기 두 번 동안 완료 기록이 없으면 정기 실행 누락 경보가 발생한다. 활성 크롤러 스택 출력의 `ScheduledSuccessAlarmArn`을 알림 스택의 같은 이름 매개변수에 전달하면 전용 SNS 및 Discord 경로에서도 받는다. 스케줄을 끄면 해당 경보도 제거된다.
+
 CloudWatch 크롤러 ErrorAlarm → SNS → 알림 전용 Lambda → Discord 전용 웹후크.
 
 - `notifications.yaml`은 크롤러와 분리된 SAM 스택이다. 크롤러 실행 코드/권한/스케줄을 바꾸지 않는다.

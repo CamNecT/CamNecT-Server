@@ -47,6 +47,26 @@ public class EmailVerificationToken {
     @JoinColumn(name = "user_id")
     private Users user;
 
+    @Column(name = "delivery_pending", nullable = false)
+    private boolean deliveryPending;
+
+    @Column(name = "delivery_attempts", nullable = false)
+    private int deliveryAttempts;
+
+    @Column(name = "next_delivery_at")
+    private LocalDateTime nextDeliveryAt;
+
+    public void claimDelivery(LocalDateTime now) {
+        deliveryPending = true;
+        deliveryAttempts++;
+        nextDeliveryAt = now.plusMinutes(2);
+    }
+
+    public boolean isDeliveryDue(LocalDateTime now) {
+        return deliveryPending && usedAt == null && !isLocked() && !isExpired(now)
+                && deliveryAttempts < 4 && nextDeliveryAt != null && !nextDeliveryAt.isAfter(now);
+    }
+
     @Column(name = "code_hash", nullable = false, length = 64)
     private String codeHash;
 
@@ -79,23 +99,9 @@ public class EmailVerificationToken {
         this.attemptCount = 0;
     }
 
-    public static EmailVerificationToken issueForEmail(String email, String rawCode, long expirationMinutes) {
-        return issueForEmail(email, rawCode, expirationMinutes, LocalDateTime.now());
-    }
-
-    public static EmailVerificationToken issueForEmail(
-            String email,
-            String rawCode,
-            long expirationMinutes,
-            LocalDateTime issuedAt
-    ) {
-        return new EmailVerificationToken(
-                email,
-                null,
-                EmailTokenUtil.sha256Hex(rawCode),
-                issuedAt,
-                issuedAt.plusMinutes(expirationMinutes)
-        );
+    public static EmailVerificationToken issue(String email, Users owner, String verifier,
+                                               long expirationMinutes, LocalDateTime issuedAt) {
+        return new EmailVerificationToken(email, owner, verifier, issuedAt, issuedAt.plusMinutes(expirationMinutes));
     }
 
     public void linkUser(Users user) {
@@ -103,7 +109,7 @@ public class EmailVerificationToken {
     }
 
     public boolean isExpired() { return isExpired(LocalDateTime.now()); }
-    public boolean isExpired(LocalDateTime now) { return now.isAfter(expiresAt); }
+    public boolean isExpired(LocalDateTime now) { return !now.isBefore(expiresAt); }
     public boolean isLocked() { return attemptCount >= MAX_ATTEMPTS; }
 
     public void markUsed() { markUsed(LocalDateTime.now()); }
@@ -114,10 +120,6 @@ public class EmailVerificationToken {
     }
 
     public void increaseAttempt() { this.attemptCount++; }
-
-    public boolean matchesCode(String rawCode) {
-        return EmailTokenUtil.sha256Hex(rawCode).equals(this.codeHash);
-    }
 
     @PrePersist
     @PreUpdate

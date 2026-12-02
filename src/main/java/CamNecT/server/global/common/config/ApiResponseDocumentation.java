@@ -71,7 +71,10 @@ public class ApiResponseDocumentation implements GlobalOperationCustomizer, Glob
 
         // These responses can occur before controller invocation or in the shared exception handler.
         append(operation, ErrorCode.INTERNAL_ERROR, ErrorCode.NOT_ACCEPTABLE);
-        if (bearer || usesPublicTokenStore(path)) append(operation, ErrorCode.REDIS_UNAVAILABLE);
+        boolean limitsAuthAttempts = Set.of("/api/auth/login", "/api/auth/signup/email/send",
+                "/api/auth/password/reset/email/send", "/api/auth/username/find").contains(path);
+        if (limitsAuthAttempts) append(operation, ErrorCode.TOO_MANY_REQUESTS);
+        if (bearer || limitsAuthAttempts || usesPublicTokenStore(path)) append(operation, ErrorCode.REDIS_UNAVAILABLE);
         boolean declaredBody = handler.hasMethodAnnotation(io.swagger.v3.oas.annotations.parameters.RequestBody.class);
         boolean body = declaredBody || Arrays.stream(handler.getMethodParameters()).anyMatch(p -> p.hasParameterAnnotation(RequestBody.class));
         boolean validation = declaredBody || Arrays.stream(handler.getMethodParameters()).anyMatch(p ->
