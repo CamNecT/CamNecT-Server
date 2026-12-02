@@ -122,7 +122,7 @@ public class ProfileService {
                 (isOwner
                         ? portfolioRepository.findPreviewsByUserId(profileUserId)
                         : portfolioRepository.findPublicPreviewsByUserId(profileUserId)).stream()
-                        .map(preview -> toPreview(profileUserId, preview))
+                        .map(row -> row.withThumbnailUrl(thumbnails.forProject(profileUserId, row.portfolioId(), row.thumbnailUrl())))
                         .toList();
 
         List<EducationResponse> educationResponses = showEducation
@@ -378,17 +378,7 @@ public class ProfileService {
         );
     }
 
-    private PortfolioPreviewResponse toPreview(Long ownerId, PortfolioPreviewResponse p) {
-        return new PortfolioPreviewResponse(
-                p.portfolioId(),
-                p.title(),
-                p.subtitle(),
-                thumbnails.forProject(ownerId, p.portfolioId(), p.thumbnailUrl()),
-                p.isPublic(),
-                p.isFavorite(),
-                p.updatedAt()
-        );
-    }
+
 
 
 }

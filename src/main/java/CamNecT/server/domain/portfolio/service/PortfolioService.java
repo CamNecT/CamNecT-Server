@@ -64,15 +64,7 @@ public class PortfolioService {
                 : portfolioRepository.findPublicPreviewsByUserId(portfolioUserId);
 
         List<PortfolioPreviewResponse> resultList =  rows.stream()
-                .map(r -> new PortfolioPreviewResponse(
-                        r.portfolioId(),
-                        r.title(),
-                        r.subtitle(),
-                        thumbnails.forProject(portfolioUserId, r.portfolioId(), r.thumbnailUrl()),
-                        r.isPublic(),
-                        r.isFavorite(),
-                        r.updatedAt()
-                ))
+                .map(row -> row.withThumbnailUrl(thumbnails.forProject(portfolioUserId, row.portfolioId(), row.thumbnailUrl())))
                 .toList();
 
         return PortfolioResponse.of(isMine, resultList);
@@ -187,15 +179,8 @@ public class PortfolioService {
             );
         }
 
-        return new PortfolioPreviewResponse(
-                saved.getPortfolioId(),
-                saved.getTitle(),
-                saved.getSubtitle(),
-                thumbnails.forProject(userId, saved.getPortfolioId(), saved.getThumbnailUrl()),
-                saved.isPublic(),
-                saved.isFavorite(),
-                saved.getUpdatedAt()
-        );
+        return PortfolioPreviewResponse.of(saved,
+                thumbnails.forProject(saved.getUserId(), saved.getPortfolioId(), saved.getThumbnailUrl()));
     }
 
     @Transactional
@@ -233,15 +218,8 @@ public class PortfolioService {
             );
         }
 
-        return new PortfolioPreviewResponse(
-                project.getPortfolioId(),
-                project.getTitle(),
-                project.getSubtitle(),
-                thumbnails.forProject(project.getUserId(), project.getPortfolioId(), project.getThumbnailUrl()),
-                project.isPublic(),
-                project.isFavorite(),
-                project.getUpdatedAt()
-        );
+        return PortfolioPreviewResponse.of(project,
+                thumbnails.forProject(project.getUserId(), project.getPortfolioId(), project.getThumbnailUrl()));
     }
 
     @Transactional
