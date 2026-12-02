@@ -199,7 +199,8 @@ public class RecruitmentService {
         }
 
         //요청 가능 상태인지 확인
-        if (recruitment.getRecruitStatus() == RecruitStatus.CLOSED)
+        if (recruitment.getRecruitStatus() == RecruitStatus.CLOSED
+                || recruitment.getRecruitDeadline().isBefore(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul"))))
             throw new CustomException(ActivityErrorCode.RECRUITMENT_CLOSED);
 
         //신청 객체 생성 및 저장
