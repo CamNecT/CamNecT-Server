@@ -42,6 +42,22 @@ class PortfolioThumbnailUrlsTest {
         }
     }
 
+    @Test void cleanupOnlyTargetsAnObjectOwnedByTheDeletedProject() {
+        var urls = new PortfolioThumbnailUrls(null, new S3Props("test-bucket", "ap-northeast-2", "camnect"), null,
+                new CdnProps("https://cdn.example.org"), null);
+        var cleanup = mock(CamNecT.server.global.storage.service.GlobalPresignMethods.class);
+        var attachments = new PortfolioAttachmentService(null, null, null, cleanup, null, null, urls);
+        var project = CamNecT.server.domain.portfolio.model.PortfolioProject.builder().portfolioId(11L).userId(1L).build();
+        for (var stored : List.of(DEFAULT, KEY.replace("portfolio-11/", "portfolio-12/"))) {
+            project.updateThumbnail(stored);
+            attachments.deleteAllFilesAfterCommit(project);
+        }
+        verify(cleanup, times(2)).deleteAfterCommit(java.util.Set.of());
+        project.updateThumbnail("https://cdn.example.org/" + KEY);
+        attachments.deleteAllFilesAfterCommit(project);
+        verify(cleanup).deleteAfterCommit(java.util.Set.of(KEY));
+    }
+
     @Test void signingFailureNeverFallsBackToTheUploadPublicAddress() {
         var signer = mock(S3Presigner.class);
         when(signer.presignGetObject(any(software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest.class)))
