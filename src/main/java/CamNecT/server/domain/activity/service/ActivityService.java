@@ -2,6 +2,7 @@ package CamNecT.server.domain.activity.service;
 
 import CamNecT.server.domain.activity.dto.ExternalActivityAttachmentDto;
 import CamNecT.server.domain.activity.dto.ExternalActivityDto;
+import CamNecT.server.global.common.view.ViewCountWindow;
 import CamNecT.server.domain.activity.dto.TeamRecruitmentDto;
 import CamNecT.server.domain.activity.dto.request.ActivityRequest;
 import CamNecT.server.domain.activity.dto.request.AdminActivityRequest;
@@ -61,6 +62,7 @@ public class ActivityService {
     private static final String DEFAULT_THUMB = "기본이미지";
 
     private final ExternalActivityRepository activityRepository;
+    private final ViewCountWindow viewCountWindow;
     private final ActivityCommentRepository activityCommentRepository;
     private final ActivityCommentLikeRepository activityCommentLikeRepository;
     private final ExternalActivityTagRepository activityTagRepository;
@@ -536,9 +538,11 @@ public class ActivityService {
     }
 
     @Transactional
-    public void recordView(Long activityId) {
-        if (activityRepository.incrementViews(activityId) == 0) {
-            throw new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND);
+    public void recordView(Long userId, Long activityId) {
+        activityRepository.findByIdForUpdate(activityId)
+                .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
+        if (viewCountWindow.claim(ViewCountWindow.Target.ACTIVITY, activityId, userId)) {
+            activityRepository.incrementViews(activityId);
         }
     }
 

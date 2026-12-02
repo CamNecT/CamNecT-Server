@@ -11,7 +11,6 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.time.LocalDate;
 
 public interface PostStatsRepository extends JpaRepository<PostStats, Long> {
 
@@ -26,15 +25,6 @@ public interface PostStatsRepository extends JpaRepository<PostStats, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select ps from PostStats ps where ps.post.id = :postId")
     Optional<PostStats> findByPostIdForUpdate(@Param("postId") Long postId);
-
-    // Called while the post stats row is locked. Keep one last-counted date per reader.
-    @Modifying
-    @Query(value = "INSERT IGNORE INTO post_viewers(post_id, user_id, last_viewed_on) VALUES (:postId, :userId, :day)", nativeQuery = true)
-    int insertViewer(long postId, long userId, LocalDate day);
-
-    @Modifying
-    @Query(value = "UPDATE post_viewers SET last_viewed_on = :day WHERE post_id = :postId AND user_id = :userId AND last_viewed_on < :day", nativeQuery = true)
-    int advanceViewDay(long postId, long userId, LocalDate day);
 
     @Modifying(flushAutomatically = true)
     @Query("update PostStats ps set ps.lastActivityAt = :now where ps.post.id = :postId")

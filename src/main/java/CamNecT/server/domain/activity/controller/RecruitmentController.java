@@ -47,7 +47,7 @@ public class RecruitmentController {
         return ApiResponse.success(recruitmentService.createRecruitment(userId, request));
     }
 
-    @Operation(summary = "모집글 상세 조회", description = "특정 팀원 모집글의 상세 내용 및 팀 구성 정보를 조회합니다.")
+    @Operation(summary = "모집글 상세 조회", description = "특정 팀원 모집글의 상세 내용 및 팀 구성 정보를 조회합니다. GET 요청은 계정별로 마지막 집계부터 24시간이 지난 후 조회수에 다시 반영합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 잘못된 모집글 ID 형식", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

@@ -17,6 +17,8 @@ public interface PostService {
 
     PostDetailResponse getDetail(Long userId, Long postId);
 
+    PostDetailResponse getDetail(Long userId, Long postId, boolean countView);
+
     void acceptComment(Long userId, Long postId, Long commentId);
 
     ToggleBookmarkResponse toggleBookmark(Long userId, Long postId);

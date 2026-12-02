@@ -14,6 +14,7 @@ import CamNecT.server.domain.activity.repository.external_activity.ExternalActiv
 import CamNecT.server.domain.activity.repository.recruitment.RecruitmentBookmarkRepository;
 import CamNecT.server.domain.activity.repository.recruitment.TeamApplicationRepository;
 import CamNecT.server.domain.activity.repository.recruitment.TeamRecruitmentRepository;
+import CamNecT.server.global.common.view.ViewCountWindow;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.repository.ChatRequestRepository;
 import CamNecT.server.domain.community.dto.AuthorDto;
@@ -54,6 +55,7 @@ public class RecruitmentService {
 
 
     private final TeamRecruitmentRepository recruitmentRepository;
+    private final ViewCountWindow viewCountWindow;
     private final ExternalActivityRepository activityRepository;
     private final RecruitmentBookmarkRepository bookmarkRepository;
     private final TeamApplicationRepository teamApplicationRepository;
@@ -101,7 +103,8 @@ public class RecruitmentService {
         requireAuthenticatedUser(currentUserId);
 
         //모집글 조회
-        TeamRecruitment recruitment = recruitmentRepository.findById(recruitmentId)
+        TeamRecruitment recruitment = (countView ? recruitmentRepository.findByIdForUpdate(recruitmentId)
+                : recruitmentRepository.findById(recruitmentId))
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.RECRUITMENT_NOT_FOUND));
         // 글쓴이 프로필
         AuthorDto author = authorAssembler
@@ -115,7 +118,7 @@ public class RecruitmentService {
         boolean isBookmarked = bookmarkRepository.existsByUserIdAndRecruitId(currentUserId, recruitmentId);
         boolean isMine = recruitment.getUserId().equals(currentUserId);
 
-        if (countView) {
+        if (countView && viewCountWindow.claim(ViewCountWindow.Target.RECRUITMENT, recruitmentId, currentUserId)) {
             recruitmentRepository.incrementViews(recruitmentId);
             entityManager.refresh(recruitment);
         }
