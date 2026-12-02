@@ -301,10 +301,7 @@ class GifticonPurchaseServiceTest {
 
     @Test
     void stalePriceRequiresConfirmationWithoutCreatingAPurchase() {
-        when(userRepository.findById(1L)).thenReturn(Optional.of(
-                Users.builder().userId(1L).phoneNum("01012345678").phoneVerifiedAt(LocalDateTime.now()).build()));
-        when(productRepository.findById(10L)).thenReturn(Optional.of(
-                GifticonProduct.builder().id(10L).pricePoints(1000).build()));
+        stubNewPurchase("buyer@example.com");
         var request = new ConfirmGifticonPurchaseRequest(10L, 1, 900, "stale", null, null, null);
         assertSame(GifticonErrorCode.PRICE_CHANGED,
                 assertThrows(CustomException.class, () -> service.confirm(1L, request)).getErrorCode());
