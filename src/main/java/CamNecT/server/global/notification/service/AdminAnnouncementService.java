@@ -33,9 +33,16 @@ public class AdminAnnouncementService {
     private final UserRepository userRepository;
     private final AdminAnnouncementBatchService adminAnnouncementBatchService;
 
+    private final AdminAnnouncementJobService jobs;
+
     public long send(Long adminUserId, AdminAnnouncementRequest request) {
+        return send(adminUserId, request, null);
+    }
+
+    public long send(Long adminUserId, AdminAnnouncementRequest request, String key) {
         validateAdmin(adminUserId);
         validate(request);
+        if (key != null) return jobs.send(adminUserId, key, request);
 
         if (request.targetType() == USERS) {
             List<Long> receiverIds = resolveSelectedUsers(request.targetUserIds());
