@@ -1,6 +1,6 @@
 package CamNecT.server.global.websocket;
 
-import CamNecT.server.domain.chat.service.ChatPresenceService;
+import org.springframework.context.ApplicationEventPublisher;
 import CamNecT.server.global.jwt.service.TokenSessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,7 +30,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 public class ChatSocketSessions implements WebSocketHandlerDecoratorFactory, ExecutorChannelInterceptor {
     private final TokenSessionService tokenSessions;
-    private final ChatPresenceService presence;
+    public record Closed(String socketId) {}
+
+    private final ApplicationEventPublisher events;
     private final Clock clock;
     private final Map<String, WebSocketSession> sockets = new ConcurrentHashMap<>();
 
@@ -77,31 +79,42 @@ public class ChatSocketSessions implements WebSocketHandlerDecoratorFactory, Exe
         }
     }
 
+    @Scheduled(fixedDelay = 30_000)
+    public void recheckRemoteRevocations() {
+        for (var socket : sockets.values()) {
+            if (socket.getAttributes().containsKey("accessExpiresAt")) isActive(socket.getId());
+        }
+    }
+
     @Override
     public Message<?> beforeHandle(Message<?> message, MessageChannel channel, MessageHandler handler) {
         var headers = message.getHeaders();
         if (SimpMessageHeaderAccessor.getMessageType(headers) != SimpMessageType.MESSAGE) return message;
         String id = SimpMessageHeaderAccessor.getSessionId(headers);
+        return isActive(id) ? message : null;
+    }
+
+    public boolean isActive(String id) {
         WebSocketSession socket = id == null ? null : sockets.get(id);
-        if (socket == null) return null;
+        if (socket == null) return false;
         var attrs = socket.getAttributes();
         if (attrs.get("userId") instanceof Long userId && attrs.get("sessionId") instanceof String sessionId
                 && attrs.get("accessTokenHash") instanceof String hash
                 && attrs.get("accessExpiresAt") instanceof Instant expires && expires.isAfter(clock.instant())) {
             try {
                 tokenSessions.requireActiveAccessHash(userId, sessionId, hash);
-                return message;
+                return true;
             } catch (RuntimeException ex) {
                 log.debug("Socket session unavailable for delivery, socketId={}", socket.getId());
             }
         }
         close(socket);
-        return null;
+        return false;
     }
 
     private void close(WebSocketSession socket) {
         if (!sockets.remove(socket.getId(), socket)) return;
-        presence.leaveSession(socket.getId());
+        events.publishEvent(new Closed(socket.getId()));
         try {
             socket.close(CloseStatus.POLICY_VIOLATION);
         } catch (IOException ex) {
