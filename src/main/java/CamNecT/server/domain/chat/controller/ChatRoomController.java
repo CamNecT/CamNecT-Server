@@ -4,6 +4,7 @@ import CamNecT.server.domain.chat.dto.room.ChatRoomListDetailDto;
 import CamNecT.server.domain.chat.dto.room.ChatRoomBulkExitRequest;
 import CamNecT.server.domain.chat.dto.room.ChatRoomListResponseDto;
 import CamNecT.server.domain.chat.dto.room.ChatRoomWithDetailDto;
+import CamNecT.server.domain.chat.dto.room.ChatRoomPage;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.repository.ChatRequestRepository;
 import CamNecT.server.domain.chat.service.ChatService;
@@ -67,6 +68,16 @@ public class ChatRoomController {
         return ApiResponse.success(response);
     }
 
+
+    @Operation(summary = "내 채팅방 목록 페이지 조회", description = "마지막 활동 시각과 방 ID를 함께 넘겨 다음 페이지를 조회합니다. 전체 미읽음은 선택한 요청 타입 기준입니다.")
+    @GetMapping("/rooms/page")
+    public ApiResponse<ChatRoomPage> roomPage(@UserId Long userId,
+            @RequestParam(required = false) ChatRequest.RequestType type,
+            @RequestParam(required = false) java.time.LocalDateTime cursorTime,
+            @RequestParam(required = false) @Positive Long cursorRoomId,
+            @RequestParam(defaultValue = "30") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int limit) {
+        return ApiResponse.success(chatService.getRoomPage(userId, type, cursorTime, cursorRoomId, limit));
+    }
 
     @Operation(summary = "채팅방 상세 조회 (입장)", description = "상대방 정보와 채팅 내역을 불러옵니다. firstUnreadMessageId는 입장 직전의 첫 미읽음 메시지 ID입니다. 같은 세션에서 방을 구독하는 동안 재조회해도 이 값을 유지합니다.")
     @ApiResponses({

@@ -16,6 +16,7 @@ import CamNecT.server.domain.chat.dto.request.response.ChatRequestListDetailDto;
 import CamNecT.server.domain.chat.dto.request.response.ChatRequestListResponseDto;
 import CamNecT.server.domain.chat.dto.room.ChatRoomListDetailDto;
 import CamNecT.server.domain.chat.dto.room.ChatRoomWithDetailDto;
+import CamNecT.server.domain.chat.dto.room.ChatRoomPage;
 import CamNecT.server.domain.chat.model.Chat;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.model.ChatRoom;
@@ -380,7 +381,6 @@ public class ChatService {
     public List<ChatRoomListDetailDto> getChatRoomList(Long userId, ChatRequest.RequestType type) {
         Users me = requireAuthenticatedUser(userId);
 
-//        List<ChatRoom> myRooms = chatRoomRepository.findAllByUserIdWithBasicInfo(userId);
         List<ChatRoom> myRooms;
 
         if (type == null) {
@@ -391,6 +391,27 @@ public class ChatService {
             myRooms = chatRoomRepository.findAllByUserIdAndType(userId, type);
         }
 
+        return describeRooms(userId, me, myRooms);
+    }
+
+    @Transactional(readOnly = true)
+    public ChatRoomPage getRoomPage(Long userId, ChatRequest.RequestType type, LocalDateTime cursorTime,
+                                    Long cursorRoomId, int limit) {
+        if ((cursorTime == null) != (cursorRoomId == null) || limit < 1 || limit > 100) {
+            throw new CustomException(ErrorCode.BAD_REQUEST);
+        }
+        Users me = requireAuthenticatedUser(userId);
+        List<ChatRoom> rows = chatRoomRepository.findVisiblePage(userId, type, cursorTime, cursorRoomId, PageRequest.of(0, limit + 1));
+        boolean hasMore = rows.size() > limit;
+        List<ChatRoom> page = hasMore ? rows.subList(0, limit) : rows;
+        ChatRoom last = hasMore ? page.getLast() : null;
+        LocalDateTime nextTime = last == null ? null : Objects.requireNonNullElse(last.getLastMessageAt(), last.getCreatedAt());
+        return new ChatRoomPage(describeRooms(userId, me, page), chatRepository.countVisibleUnreadByType(userId, type),
+                chatRequestRepository.existsReceivedPending(userId, ChatRequest.RequestStatus.WAITING, type),
+                nextTime, last == null ? null : last.getId());
+    }
+
+    private List<ChatRoomListDetailDto> describeRooms(Long userId, Users me, List<ChatRoom> myRooms) {
         if (myRooms.isEmpty()) {
             return List.of();
         }

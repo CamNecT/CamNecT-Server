@@ -84,6 +84,16 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
             """)
     long countVisibleUnreadByUserId(@Param("userId") Long userId);
 
+    @Query("""
+            select count(c) from Chat c join c.room r join r.request req
+            where c.receiver.userId = :userId and c.isRead = false
+              and ((r.requester.userId = :userId and r.requesterExited = false)
+                or (r.receiver.userId = :userId and r.receiverExited = false))
+              and (:type is null or req.type = :type)
+            """)
+    long countVisibleUnreadByType(@Param("userId") Long userId,
+                                  @Param("type") CamNecT.server.domain.chat.model.ChatRequest.RequestType type);
+
     interface RecipientUnread {
         Long getUserId();
         long getRoomUnread();

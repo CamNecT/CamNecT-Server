@@ -35,6 +35,19 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
     List<ChatRoom> findAllByUserIdAndType(@Param("userId") Long userId,
                                           @Param("type") ChatRequest.RequestType type);
 
+    @Query("""
+            select r from ChatRoom r join fetch r.request req join fetch r.requester join fetch r.receiver
+            where ((r.requester.userId = :userId and r.requesterExited = false)
+                or (r.receiver.userId = :userId and r.receiverExited = false))
+              and (:type is null or req.type = :type)
+              and (:cursorId is null or coalesce(r.lastMessageAt, r.createdAt) < :cursorTime
+                or (coalesce(r.lastMessageAt, r.createdAt) = :cursorTime and r.id < :cursorId))
+            order by coalesce(r.lastMessageAt, r.createdAt) desc, r.id desc
+            """)
+    List<ChatRoom> findVisiblePage(@Param("userId") Long userId, @Param("type") ChatRequest.RequestType type,
+                                   @Param("cursorTime") java.time.LocalDateTime cursorTime, @Param("cursorId") Long cursorId,
+                                   org.springframework.data.domain.Pageable pageable);
+
     // 상세 조회
     @Query("SELECT r FROM ChatRoom r " +
             "JOIN FETCH r.requester " +
