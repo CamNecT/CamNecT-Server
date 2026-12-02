@@ -3,6 +3,7 @@ import json
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from email.message import Message
 from http.client import HTTPResponse, IncompleteRead
 from unittest.mock import MagicMock, Mock, patch
@@ -77,6 +78,74 @@ class ResumeTests(unittest.TestCase):
         self.store.record_failure('2', 'source', ValueError('old'))
         run(self.client, self.store, max_articles=1)
         self.assertEqual(['3'], self.client.visits)
+        self.assertEqual([], self.store.get_pending())
+
+    def recurring_board(self, healthy, failing):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        clock = self.enterContext(patch('konkuk_job.storage.datetime', wraps=datetime))
+        self.client.ids = [*healthy, *failing]
+        for article in failing:
+            self.client.error[article] = SourceError('invalid article')
+            self.store.put_failure(article, {'phase': 'source', 'attempts': 3,
+                                             'nextRetryAt': start.isoformat()})
+        self.enterContext(patch('konkuk_job.runner.RUN_MEDIA_BYTES', 64_000_000))
+
+        def tick(number, slots):
+            clock.now.return_value = start + timedelta(hours=6 * number)
+            self.client.visits.clear()
+            try:
+                run(self.client, self.store, max_articles=slots)
+            except SourceError as exc:
+                self.assertIn('Some articles failed', str(exc))
+            return self.client.visits.copy()
+
+        return tick
+
+    def test_single_slot_preserves_a_healthy_turn_with_continuous_new_notices(self):
+        failures = ['2', '3', '4', '5']
+        tick = self.recurring_board(['1'], failures)
+        retries, healthy = [], []
+        for turn in range(16):
+            fresh = str(100 + turn)
+            self.client.ids.append(fresh)
+            visited = tick(turn, 1)
+            self.assertEqual(1, len(visited))
+            if turn % 2 == 0:
+                self.assertIn(visited[0], failures)
+                retries.append(visited[0])
+            else:
+                self.assertEqual([str(100 + turn - 1)], visited)
+                self.assertEqual([], self.store.get_pending())
+                healthy.extend(visited)
+        self.assertEqual(set(failures), set(retries))
+        self.assertEqual(8, len(set(healthy)))
+
+    def test_default_slots_revisit_longest_overdue_repair_with_new_notices(self):
+        failures = [str(i) for i in range(21, 26)]
+        tick = self.recurring_board([str(i) for i in range(1, 21)], failures)
+        del self.client.error['21']
+        visited_repairs = []
+        for turn in range(12):
+            fresh = str(100 + turn)
+            self.client.ids.append(fresh)
+            previous_failures = {i for i in failures if self.store.get_failure(i)}
+            visited = tick(turn, 20)
+            self.assertEqual(20, len(set(visited)))
+            self.assertIn(fresh, visited)
+            visited_repairs.extend(i for i in visited if i in previous_failures)
+            self.assertEqual([], self.store.get_pending())
+        self.assertEqual(set(failures), set(visited_repairs[:5]))
+        self.assertFalse(self.store.get_failure('21'))
+
+    def test_first_budget_stop_of_a_displaced_article_is_not_a_repeated_failure(self):
+        tick = self.recurring_board(['1'], ['2'])
+        self.assertEqual(['2'], tick(0, 1))
+        self.client.error['1'] = RunBudgetReached('TIME_BUDGET')
+        self.assertEqual(['1'], tick(1, 1))
+        self.assertFalse(self.store.get_failure('1'))
+        self.assertEqual(['1'], self.store.get_pending())
+        del self.client.error['1']
+        self.assertEqual(['1'], tick(2, 1))
         self.assertEqual([], self.store.get_pending())
 
     def test_prior_article_error_still_fails_when_budget_runs_out(self):
