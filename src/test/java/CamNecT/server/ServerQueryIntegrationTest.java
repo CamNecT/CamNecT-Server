@@ -1,5 +1,7 @@
 package CamNecT.server;
 
+import CamNecT.server.domain.chat.dto.message.ChatReadRange;
+import CamNecT.server.domain.chat.service.ChatService;
 import CamNecT.server.domain.activity.model.enums.ActivityCategory;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.recruitment.TeamRecruitment;
@@ -90,7 +92,7 @@ class ServerQueryIntegrationTest {
                         room.getId(), from.getUserId(), to.getUserId(), "message-" + i}).toList());
     }
 
-    @Autowired CamNecT.server.domain.chat.service.ChatService chatService;
+    @Autowired ChatService chatService;
 
     @Test
     void roomEntryKeepsOlderUnreadUntilDisplayedAndAcknowledged() {
@@ -121,9 +123,9 @@ class ServerQueryIntegrationTest {
         assertThat(page.nextFromId()).isGreaterThan(page.messages().getLast().getMessageId());
         assertThat(chatService.getMessagePage(roomId, userId, null, page.nextFromId(), 1).messages().getFirst().getMessageId()).isEqualTo(page.nextFromId());
         long through = page.messages().getLast().getMessageId();
-        var skipped = new CamNecT.server.domain.chat.dto.message.ChatReadRange(through, through);
+        var skipped = new ChatReadRange(through, through);
         assertThat(chatService.acknowledgeMessages(roomId, userId, skipped).firstUnreadMessageId()).isEqualTo(first);
-        var range = new CamNecT.server.domain.chat.dto.message.ChatReadRange(first, through);
+        var range = new ChatReadRange(first, through);
         var acknowledged = chatService.acknowledgeMessages(roomId, userId, range);
         assertThat(acknowledged.updatedCount()).isEqualTo(2);
         assertThat(acknowledged.firstUnreadMessageId()).isGreaterThan(through);
@@ -157,6 +159,26 @@ class ServerQueryIntegrationTest {
         assertThat(rest.chatRoomList()).extracting(r -> r.getRoomId()).containsExactly(second.getId(), first.getId());
         assertThat(rest.nextCursorRoomId()).isNull();
         assertThat(rest.totalUnreadCount()).isEqualTo(3L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 20})
+    void firstRoomPageLimitsProfileAndMessageEnrichmentAsHistoryGrows(int roomCount) {
+        var reader = user("읽는이");
+        Long id = reader.getUserId();
+        for (int i = 0; i < roomCount; i++) {
+            var sender = user("송신 " + i);
+            var room = room(sender, reader);
+            insertMessages(room, sender, reader, 1);
+        }
+        em.clear();
+        var statements = new Statements();
+        em.unwrap(Session.class).addEventListeners(statements);
+        var page = chatService.getRoomPage(id, null, null, null, 1);
+        assertThat(page.chatRoomList()).hasSize(1);
+        assertThat(page.chatRoomList().getFirst().getLastMessage()).isEqualTo("message-0");
+        assertThat(page.totalUnreadCount()).isEqualTo(roomCount);
+        assertThat(statements.prepared).isLessThanOrEqualTo(10);
     }
 
     private static class Statements extends BaseSessionEventListener {

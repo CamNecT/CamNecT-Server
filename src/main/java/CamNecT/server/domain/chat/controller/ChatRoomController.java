@@ -1,5 +1,9 @@
 package CamNecT.server.domain.chat.controller;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import org.springframework.format.annotation.DateTimeFormat;
+import java.time.LocalDateTime;
 import CamNecT.server.domain.chat.dto.room.ChatRoomListDetailDto;
 import CamNecT.server.domain.chat.dto.room.ChatRoomBulkExitRequest;
 import CamNecT.server.domain.chat.dto.room.ChatRoomListResponseDto;
@@ -76,9 +80,9 @@ public class ChatRoomController {
     @GetMapping("/rooms/page")
     public ApiResponse<ChatRoomPage> roomPage(@UserId Long userId,
             @RequestParam(required = false) ChatRequest.RequestType type,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.LocalDateTime cursorTime,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime cursorTime,
             @RequestParam(required = false) @Positive Long cursorRoomId,
-            @RequestParam(defaultValue = "30") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int limit) {
+            @RequestParam(defaultValue = "30") @Min(1) @Max(100) int limit) {
         return ApiResponse.success(chatService.getRoomPage(userId, type, cursorTime, cursorRoomId, limit));
     }
 
@@ -105,7 +109,7 @@ public class ChatRoomController {
     @GetMapping("/room/{roomId}/messages")
     public ApiResponse<ChatMessagePage> messages(@UserId Long userId, @PathVariable @Positive Long roomId,
             @RequestParam(required = false) @Positive Long beforeId, @RequestParam(required = false) @Positive Long fromId,
-            @RequestParam(defaultValue = "50") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int limit) {
+            @RequestParam(defaultValue = "50") @Min(1) @Max(100) int limit) {
         return ApiResponse.success(chatService.getMessagePage(roomId, userId, beforeId, fromId, limit));
     }
 

@@ -1,5 +1,6 @@
 package CamNecT.server.domain.chat.repository;
 
+import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.model.Chat;
 import CamNecT.server.domain.chat.model.ChatRoom;
 import org.springframework.data.domain.Pageable;
@@ -112,7 +113,7 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
               and (:type is null or req.type = :type)
             """)
     long countVisibleUnreadByType(@Param("userId") Long userId,
-                                  @Param("type") CamNecT.server.domain.chat.model.ChatRequest.RequestType type);
+                                  @Param("type") ChatRequest.RequestType type);
 
     interface RecipientUnread {
         Long getUserId();

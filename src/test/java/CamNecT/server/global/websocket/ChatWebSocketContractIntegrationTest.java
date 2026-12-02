@@ -1,5 +1,6 @@
 package CamNecT.server.global.websocket;
 
+import CamNecT.server.domain.chat.dto.message.ChatReadRange;
 import CamNecT.server.domain.chat.dto.message.ChatMessageAckResponseDto;
 import CamNecT.server.domain.chat.dto.message.ChatMessageResponseDto;
 import CamNecT.server.domain.chat.dto.message.ChatMessageSendRequestDto;
@@ -155,7 +156,7 @@ class ChatWebSocketContractIntegrationTest {
         assertThat(history.required("messages").get(0).required("read").asBoolean()).isFalse();
         assertThat(http.exchange(path + "/messages?fromId=1&beforeId=2", HttpMethod.GET, get, JsonNode.class)
                 .getStatusCode().value()).isEqualTo(400);
-        var put = new HttpEntity<>(new CamNecT.server.domain.chat.dto.message.ChatReadRange(message, message), headers);
+        var put = new HttpEntity<>(new ChatReadRange(message, message), headers);
         var ack = http.exchange(path + "/read", HttpMethod.PUT, put, JsonNode.class).getBody().required("data");
         assertThat(ack.required("updatedCount").asInt()).isEqualTo(1);
         assertThat(ack.required("firstUnreadMessageId").isNull()).isTrue();

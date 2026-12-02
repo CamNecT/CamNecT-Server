@@ -1,5 +1,6 @@
 package CamNecT.server.domain.chat.dto.message;
 
+import java.time.LocalDateTime;
 import CamNecT.server.domain.chat.model.Chat;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -33,7 +34,7 @@ public class ChatMessageResponseDto {
         return toDto(chat, null);
     }
 
-    public static ChatMessageResponseDto toDto(Chat chat, java.time.LocalDateTime acknowledgedAt) {
+    public static ChatMessageResponseDto toDto(Chat chat, LocalDateTime acknowledgedAt) {
         var readAt = acknowledgedAt == null ? chat.getReadAt() : acknowledgedAt;
         return ChatMessageResponseDto.builder()
                 .messageId(chat.getId())

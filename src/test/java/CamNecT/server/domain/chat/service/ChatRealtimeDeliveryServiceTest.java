@@ -1,5 +1,8 @@
 package CamNecT.server.domain.chat.service;
 
+import java.util.Optional;
+import java.time.LocalDateTime;
+import CamNecT.server.domain.chat.model.Chat;
 import CamNecT.server.domain.chat.dto.message.ChatMessageResponseDto;
 import CamNecT.server.domain.chat.dto.message.ChatReadEvent;
 import CamNecT.server.domain.chat.dto.room.ChatRoomListUpdateDto;
@@ -65,10 +68,10 @@ class ChatRealtimeDeliveryServiceTest {
     void readDeliveryUsesVisibleUnreadCountAndUpdatesRoomAndReaderList() {
         ChatReadEvent readEvent = ChatReadEvent.of(99L, 20L, "2026-01-01T10:01:00");
         ChatReadCommittedEvent event = new ChatReadCommittedEvent(readEvent, 2L);
-        var latest = mock(CamNecT.server.domain.chat.model.Chat.class);
-        when(latest.getCreatedAt()).thenReturn(java.time.LocalDateTime.of(2026, 1, 1, 10, 2));
+        var latest = mock(Chat.class);
+        when(latest.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 1, 1, 10, 2));
         when(latest.getContent()).thenReturn("latest");
-        when(chatRepository.findFirstByRoom_IdOrderByIdDesc(99L)).thenReturn(java.util.Optional.of(latest));
+        when(chatRepository.findFirstByRoom_IdOrderByIdDesc(99L)).thenReturn(Optional.of(latest));
         var counts = mock(ChatRepository.RecipientUnread.class);
         when(counts.getRoomUnread()).thenReturn(1L);
         when(counts.getTotalUnread()).thenReturn(3L);
