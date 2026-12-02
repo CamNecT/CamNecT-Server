@@ -56,8 +56,20 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  verify-memory:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.preview }}
+    uses: ./.github/workflows/release-memory-arm.yml
+    permissions:
+      contents: read
+    with:
+      release_sha: ${{ github.sha }}
+      digest: ${{ needs.build.outputs.digest }}
+    secrets:
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+
   release:
-    needs: [test, build]
+    needs: [test, build, verify-memory]
     if: ${{ github.ref == 'refs/heads/main' && !inputs.preview }}
     runs-on: ubuntu-latest
     env:
