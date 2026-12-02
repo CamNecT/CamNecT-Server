@@ -51,7 +51,7 @@ public class FollowerPostDeliveryService {
                     (post_id, actor_id, recipient_id, message, channel_key, attempts, available_at)
                 SELECT ?, ?, follower_id, ?, 'inbox', 0, ? FROM user_follow
                 WHERE following_id = ? AND follower_id <> ?
-                """, postId, actorId, message, LocalDateTime.now(clock), actorId, actorId);
+                """, postId, actorId, message, now(), actorId, actorId);
     }
 
     @Scheduled(fixedDelayString = "${app.notification.follower-poll-ms:2000}",
@@ -77,12 +77,16 @@ public class FollowerPostDeliveryService {
         executor.shutdownNow();
     }
 
+    private LocalDateTime now() {
+        return LocalDateTime.now(clock).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    }
+
     private record Delivery(long id, long postId, long actorId, long recipientId,
                             String message, String channel, int attempt) {}
 
     boolean processOne() {
         Delivery delivery = transaction.execute(status -> {
-            LocalDateTime now = LocalDateTime.now(clock);
+            LocalDateTime now = now();
             var due = jdbc.query("""
                     SELECT id, post_id, actor_id, recipient_id, message, channel_key, attempts
                     FROM follower_post_deliveries WHERE available_at <= ?
@@ -107,7 +111,7 @@ public class FollowerPostDeliveryService {
             }
         } catch (Exception e) {
             int attempt = delivery.attempt();
-            LocalDateTime retry = attempt >= 5 ? null : LocalDateTime.now(clock).plusMinutes(1L << (attempt - 1));
+            LocalDateTime retry = attempt >= 5 ? null : now().plusMinutes(1L << (attempt - 1));
             jdbc.update("UPDATE follower_post_deliveries SET available_at = ? WHERE id = ? AND attempts = ?",
                     retry, delivery.id(), attempt);
             log.error("Follower post delivery failed id={} attempt={} retryAt={} error={}",
@@ -144,7 +148,7 @@ public class FollowerPostDeliveryService {
                 INSERT INTO follower_post_deliveries
                     (post_id, actor_id, recipient_id, message, channel_key, attempts, available_at)
                 VALUES (?, ?, ?, ?, ?, 0, ?)
-                """, d.postId(), d.actorId(), d.recipientId(), d.message(), channel, LocalDateTime.now(clock));
+                """, d.postId(), d.actorId(), d.recipientId(), d.message(), channel, now());
     }
 
     private int finish(Delivery d) {

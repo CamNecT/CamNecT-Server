@@ -41,8 +41,10 @@ class FollowerPostDeliveryIntegrationTest {
                 new FCMSender.SendResult(1, 0, 1, List.of()), new FCMSender.SendResult(1, 1, 0, List.of()));
         var links = mock(NotificationLinkResolver.class);
         when(links.resolveOrFallback(any())).thenReturn("/post/5");
+        // TIMESTAMP(6) rounds this instant upward unless the worker normalizes its clock.
+        var clock = Clock.fixed(java.time.Instant.parse("2026-12-02T03:00:00.123456789Z"), java.time.ZoneOffset.UTC);
         var worker = new FollowerPostDeliveryService(jdbc, tx, new NotificationService(notifications, null, null, null),
-                links, mock(NotificationWsPublisher.class), devices, fcm, Clock.systemUTC());
+                links, mock(NotificationWsPublisher.class), devices, fcm, clock);
         jdbc.update("""
                 INSERT INTO users (user_id, username, password_hash, name, role, status, created_at, updated_at)
                 SELECT x, CONCAT('follower-test', x), 'unused', 'name', 'USER', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
@@ -62,7 +64,7 @@ class FollowerPostDeliveryIntegrationTest {
         assertThat(worker.processOne()).isFalse();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE post_id = 5", Integer.class)).isOne();
         assertThat(jdbc.update("UPDATE follower_post_deliveries SET available_at = ? WHERE post_id = 5",
-                LocalDateTime.now(Clock.systemUTC()).minusMinutes(1))).isOne();
+                LocalDateTime.now(clock).minusMinutes(1))).isOne();
         assertThat(worker.processOne()).isTrue();
         assertThat(worker.processOne()).isFalse();
         verify(fcm).sendToTokens(eq(List.of("first")), any());
