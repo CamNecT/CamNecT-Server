@@ -3,6 +3,8 @@ package CamNecT.server.domain.chat.service;
 import CamNecT.server.global.tag.model.TagIds;
 import CamNecT.server.domain.activity.model.recruitment.TeamRecruitment;
 import CamNecT.server.domain.activity.repository.recruitment.TeamRecruitmentRepository;
+import CamNecT.server.domain.activity.repository.recruitment.TeamApplicationRepository;
+import CamNecT.server.domain.activity.model.enums.ApplicationStatus;
 import CamNecT.server.domain.alumni.dto.ProfileCardDto;
 import CamNecT.server.domain.chat.dto.message.ChatMessageAckResponseDto;
 import CamNecT.server.domain.chat.dto.message.ChatMessageResponseDto;
@@ -82,6 +84,7 @@ public class ChatService {
     private final UserTagMapRepository userTagMapRepository;
     private final MajorRepository majorRepository;
     private final TeamRecruitmentRepository recruitmentRepository;
+    private final TeamApplicationRepository teamApplications;
 
     private final PublicUrlIssuer publicUrlIssuer;
     private final ApplicationEventPublisher eventPublisher;
@@ -205,6 +208,9 @@ public class ChatService {
             throw new CustomException(CoffeeChatErrorCode.REQUEST_ALREADY_PROCESSED);
         }
 
+        if (request.getType() == ChatRequest.RequestType.TEAM_RECRUIT) {
+            teamApplications.decideForRequests(List.of(requestId), isAccepted ? ApplicationStatus.APPROVED : ApplicationStatus.REJECTED);
+        }
         if (isAccepted) {
             request.accept();
             Long roomId = createChatRoom(request);
@@ -704,13 +710,20 @@ public class ChatService {
         return null;
     }
 
+    private void rejectPendingRequests(List<ChatRequest> requests) {
+        List<Long> teamIds = requests.stream().filter(r -> r.getType() == ChatRequest.RequestType.TEAM_RECRUIT)
+                .map(ChatRequest::getId).toList();
+        if (!teamIds.isEmpty()) teamApplications.decideForRequests(teamIds, ApplicationStatus.REJECTED);
+        requests.forEach(ChatRequest::reject);
+    }
+
     @Transactional
     public void rejectAllCoffeeChatRequests(Long userId, ChatRequest.RequestType requestType) {
         accountAccessGuard.requireAccessibleForUpdate(userId);
         List<ChatRequest> requests = chatRequestRepository.findAllByReceiver_UserIdAndTypeAndStatus(
                 userId, requestType, ChatRequest.RequestStatus.WAITING);
 
-        requests.forEach(ChatRequest::reject);
+        rejectPendingRequests(requests);
     }
 
     @Transactional
@@ -723,7 +736,7 @@ public class ChatService {
                 ChatRequest.RequestStatus.WAITING
         );
 
-        requests.forEach(ChatRequest::reject);
+        rejectPendingRequests(requests);
     }
 
     public void closeChatRoom(Long roomId, Long userId) {

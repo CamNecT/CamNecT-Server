@@ -71,6 +71,7 @@ class ChatServiceTest {
     @Mock AccountAccessGuard accountAccessGuard;
     @Mock UserReportPenaltyService penalties;
 
+    @Mock CamNecT.server.domain.activity.repository.recruitment.TeamApplicationRepository teamApplications;
     @InjectMocks ChatService chatService;
 
     @Test

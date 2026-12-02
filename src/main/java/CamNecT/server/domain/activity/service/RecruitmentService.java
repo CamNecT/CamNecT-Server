@@ -4,6 +4,7 @@ import CamNecT.server.domain.activity.dto.request.RecruitmentApplyRequest;
 import CamNecT.server.domain.activity.dto.request.RecruitmentRequest;
 import CamNecT.server.domain.activity.dto.response.RecruitmentDetailResponse;
 import CamNecT.server.domain.activity.model.enums.ActivityCategory;
+import CamNecT.server.domain.activity.model.enums.ApplicationStatus;
 import CamNecT.server.domain.activity.model.enums.RecruitStatus;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.recruitment.RecruitmentBookmark;
@@ -283,7 +284,7 @@ public class RecruitmentService {
                 ChatRequest.RequestStatus.WAITING
         );
 
-        targets.forEach(ChatRequest::reject);
+        rejectPendingApplications(targets);
     }
 
     /**
@@ -333,11 +334,14 @@ public class RecruitmentService {
         if (recruitments.isEmpty()) return;
         List<Long> ids = recruitments.stream().map(TeamRecruitment::getRecruitId).toList();
         List<ChatRequest> waiting = chatRequestRepository.findWaitingTeamRequestsForUpdate(ids);
-        if (!waiting.isEmpty()) {
-            teamApplicationRepository.rejectApplicationsForRequests(waiting.stream().map(ChatRequest::getId).toList());
-            waiting.forEach(ChatRequest::reject);
-        }
+        rejectPendingApplications(waiting);
         recruitments.forEach(TeamRecruitment::hideForModeration);
+    }
+
+    private void rejectPendingApplications(List<ChatRequest> waiting) {
+        if (waiting.isEmpty()) return;
+        teamApplicationRepository.decideForRequests(waiting.stream().map(ChatRequest::getId).toList(), ApplicationStatus.REJECTED);
+        waiting.forEach(ChatRequest::reject);
     }
 
     private void deleteLockedRecruitment(TeamRecruitment recruitment) {
