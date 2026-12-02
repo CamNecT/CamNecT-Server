@@ -43,33 +43,26 @@ public class ChatStompInterceptor implements ChannelInterceptor {
 
             String token = extractBearer(accessor);
 
-            try {
-                jwtUtil.validateOrThrow(token);
+            jwtUtil.validateOrThrow(token);
 
-                if (jwtUtil.getTokenType(token) != TokenType.ACCESS) {
-                    throw new CustomException(AuthErrorCode.TOKEN_TYPE_NOT_ALLOWED);
-                }
-
-                Long userId = jwtUtil.getUserId(token);
-                accountAccessGuard.requireActive(userId);
-                String sessionId = tokenSessionService.requireActiveAccess(userId, token);
-                if (accessor.getSessionAttributes() == null) {
-                    throw new CustomException(AuthErrorCode.INVALID_TOKEN);
-                }
-                accessor.getSessionAttributes().put("accessExpiresAt", jwtUtil.getExpiration(token));
-                accessor.getSessionAttributes().put("userId", userId);
-                accessor.getSessionAttributes().put("sessionId", sessionId);
-                accessor.getSessionAttributes().put("accessTokenHash", tokenSessionService.accessTokenHash(token));
-
-                accessor.setUser(new StompPrincipal(userId.toString()));
-
-                log.info("소켓 연결 성공: userId = {}", userId);
-
-            } catch (CustomException e) {
-                // 토큰 검증 실패 시 소켓 연결 거부
-                log.error("소켓 인증 실패: {}", e.getMessage());
-                throw e;
+            if (jwtUtil.getTokenType(token) != TokenType.ACCESS) {
+                throw new CustomException(AuthErrorCode.TOKEN_TYPE_NOT_ALLOWED);
             }
+
+            Long userId = jwtUtil.getUserId(token);
+            accountAccessGuard.requireActive(userId);
+            String sessionId = tokenSessionService.requireActiveAccess(userId, token);
+            if (accessor.getSessionAttributes() == null) {
+                throw new CustomException(AuthErrorCode.INVALID_TOKEN);
+            }
+            accessor.getSessionAttributes().put("accessExpiresAt", jwtUtil.getExpiration(token));
+            accessor.getSessionAttributes().put("userId", userId);
+            accessor.getSessionAttributes().put("sessionId", sessionId);
+            accessor.getSessionAttributes().put("accessTokenHash", tokenSessionService.accessTokenHash(token));
+
+            accessor.setUser(new StompPrincipal(userId.toString()));
+
+            log.debug("[chat-stomp-auth] connected");
         }
 
         if (accessor != null && (StompCommand.SEND.equals(accessor.getCommand())
