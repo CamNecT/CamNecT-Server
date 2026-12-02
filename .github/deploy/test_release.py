@@ -11,6 +11,10 @@ import release
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_first_ocr_enable_requires_provisioned_digest(self):
+        with self.assertRaisesRegex(ValueError, "full SHA-256"):
+            release.configure_ocr({"CAMNECT_OCR_MODE": "enabled"}, {}, "", Path("."))
+
     def test_failed_readiness_restores_previous_files_and_pinned_image(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
             stage = Path("incoming/test")

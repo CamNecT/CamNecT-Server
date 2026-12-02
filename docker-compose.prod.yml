@@ -44,7 +44,11 @@ services:
       retries: 3
 
   tag-image-reader:
-    image: camnect/community-tag-image:sp25-r1
+    image: ${CAMNECT_OCR_IMAGE:-camnect/community-tag-image:sp25-r1}
+    labels:
+      com.camnect.worker-sha: ${CAMNECT_OCR_WORKER_SHA:-local}
+    volumes:
+      - ./tag-suggestions/image_worker.py:/opt/image_worker.py:ro
     profiles: ["image-suggestions"]
     restart: unless-stopped
     networks: [suggestions]

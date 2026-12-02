@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -62,7 +63,38 @@ def ready(env, address):
         wait_for(lambda: run("docker", "exec", container, "python", "-Ic",
                              "from urllib.request import urlopen; "
                              "urlopen('http://127.0.0.1:8081/ready', timeout=3).close()"), 25)
+        if name == "tag-image-reader" and env.get("CAMNECT_OCR_WORKER_SHA"):
+            run("docker", "exec", container, "python", "-Ic",
+                "from urllib.request import Request, urlopen\\n"
+                "from urllib.error import HTTPError\\n"
+                "try: urlopen(Request('http://127.0.0.1:8081/suggest', data=b'{}'), timeout=5)\\n"
+                "except HTTPError as e: assert e.code == 400\\n"
+                "else: raise RuntimeError('unexpected transport response')")
     wait_for(lambda: urlopen(address, timeout=3).close(), 60)
+
+
+def configure_ocr(env, previous, container, stage):
+    mode = env.get("CAMNECT_OCR_MODE") or "preserve"
+    if mode not in ("enabled", "disabled", "preserve"):
+        raise ValueError("CAMNECT_OCR_MODE must be enabled, disabled or preserve")
+    enabled = bool(container) if mode == "preserve" else mode == "enabled"
+    env["COMPOSE_PROFILES"] = "image-suggestions" if enabled else ""
+    if not enabled:
+        print("OCR disabled")
+        return
+    expected = env.get("CAMNECT_OCR_IMAGE_ID") or previous.get("CAMNECT_OCR_PIN")
+    if not expected and container:
+        expected = run("docker", "inspect", "--format", "{{.Image}}", container, output=True).strip()
+    if not expected or not re.fullmatch(r"sha256:[a-f0-9]{64}", expected):
+        raise ValueError("Enabling OCR requires a provisioned image and its full SHA-256 ID")
+    found = run("docker", "image", "inspect", "--format", "{{.Id}}", expected, output=True).strip()
+    if found != expected:
+        raise RuntimeError("Private OCR image does not match the expected ID")
+    env["CAMNECT_OCR_PIN"] = expected
+    env["CAMNECT_OCR_IMAGE"] = "camnect-local-ocr:" + expected.split(":")[1]
+    run("docker", "image", "tag", expected, env["CAMNECT_OCR_IMAGE"])
+    env["CAMNECT_OCR_WORKER_SHA"] = digest(stage / "tag-suggestions/image_worker.py")
+    print("OCR enabled", expected, "worker", env["CAMNECT_OCR_WORKER_SHA"])
 
 
 def release(stage):
@@ -85,8 +117,10 @@ def release(stage):
         previous["CAMNECT_TAG_WORKER_SHA"] = digest("tag-suggestions/worker.py")
     previous_image = compose(previous, "--profile", "image-suggestions", "ps", "-q",
                              "tag-image-reader", output=True).strip()
+    if last_file.exists() and previous.get("COMPOSE_PROFILES") and not previous_image:
+        raise RuntimeError("Previously enabled OCR worker is missing")
     previous["COMPOSE_PROFILES"] = "image-suggestions" if previous_image else ""
-    env["COMPOSE_PROFILES"] = previous["COMPOSE_PROFILES"]
+    configure_ocr(env, previous, previous_image, stage)
     env["CAMNECT_TAG_WORKER_SHA"] = digest(stage / "tag-suggestions/worker.py")
     base = "http://127.0.0.1:"
     health = base + "8082/actuator/health/readiness"
@@ -127,7 +161,8 @@ def release(stage):
         shutil.rmtree(snapshot)
 
 
-RELEASE_SETTINGS = {"CAMNECT_TAG_WORKER_SHA", "COMPOSE_PROFILES"}
+RELEASE_SETTINGS = {"CAMNECT_TAG_WORKER_SHA", "COMPOSE_PROFILES", "CAMNECT_OCR_PIN",
+                    "CAMNECT_OCR_IMAGE", "CAMNECT_OCR_WORKER_SHA"}
 
 
 if __name__ == "__main__":
