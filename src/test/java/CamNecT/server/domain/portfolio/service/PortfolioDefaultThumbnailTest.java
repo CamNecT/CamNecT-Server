@@ -50,13 +50,14 @@ class PortfolioDefaultThumbnailTest {
                 mock(UploadTicketRepository.class),
                 mock(AuthorAssembler.class),
                 mock(PresignEngine.class),
-                publicUrlIssuer,
+                new PortfolioThumbnailUrls(null, new CamNecT.server.global.storage.config.S3Props("test", "ap-northeast-2", "camnect"),
+                        null, new CamNecT.server.global.storage.config.CdnProps("https://cdn.camnect.site"), publicUrlIssuer),
                 mock(PortfolioAttachmentService.class)
         );
 
         Users user = Users.builder().userId(1L).status(UserStatus.ACTIVE).build();
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(userRepository.existsById(1L)).thenReturn(true);
+        when(userRepository.findStatusByUserId(1L)).thenReturn(Optional.of(UserStatus.ACTIVE));
         when(publicUrlIssuer.issuePublicUrl(DEFAULT_THUMB_KEY)).thenReturn(DEFAULT_THUMB_URL);
     }
 

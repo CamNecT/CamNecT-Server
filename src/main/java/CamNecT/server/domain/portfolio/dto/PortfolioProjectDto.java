@@ -11,7 +11,7 @@ public record PortfolioProjectDto(
         Long userId,
         String title,
         String subtitle,
-        String thumbnailUrl, // CDN URL이 담길 곳
+        String thumbnailUrl,
         LocalDate startDate,
         LocalDate endDate,
         String description,

@@ -14,7 +14,6 @@ import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import CamNecT.server.global.storage.service.PresignEngine;
-import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,10 +45,38 @@ class PortfolioServiceAccountStateTest {
     @Mock UploadTicketRepository uploadTicketRepository;
     @Mock AuthorAssembler authorAssembler;
     @Mock PresignEngine presignEngine;
-    @Mock PublicUrlIssuer publicUrlIssuer;
+    @Mock PortfolioThumbnailUrls thumbnails;
     @Mock PortfolioAttachmentService portfolioAttachmentService;
 
     @InjectMocks PortfolioService service;
+
+    @Test
+    void aPrivateProjectCannotReachTheThumbnailSignerFromAnotherAccount() {
+        var viewer = Users.builder().userId(1L).status(UserStatus.ACTIVE).build();
+        when(userRepository.findById(1L)).thenReturn(Optional.of(viewer));
+        when(userRepository.findStatusByUserId(2L)).thenReturn(Optional.of(UserStatus.ACTIVE));
+        when(portfolioRepository.findById(20L)).thenReturn(Optional.of(PortfolioProject.builder()
+                .portfolioId(20L).userId(2L).isPublic(false).thumbnailUrl("private").build()));
+        var refusal = assertThrows(CustomException.class, () -> service.portfolioDetail(1L, 2L, 20L));
+        assertThat(refusal.getErrorCode()).isEqualTo(CamNecT.server.global.common.response.errorcode.bydomains.UserErrorCode.PORTFOLIO_FORBIDDEN);
+        verifyNoInteractions(thumbnails, presignEngine, uploadTicketRepository);
+    }
+
+    @Test
+    void listingTwentyPublicImagesOnlyUsesTheProjectionAndThumbnailSigner() {
+        var viewer = Users.builder().userId(1L).status(UserStatus.ACTIVE).build();
+        when(userRepository.findById(1L)).thenReturn(Optional.of(viewer));
+        when(userRepository.findStatusByUserId(2L)).thenReturn(Optional.of(UserStatus.ACTIVE));
+        var rows = java.util.stream.LongStream.rangeClosed(1, 20).mapToObj(id ->
+                new CamNecT.server.domain.portfolio.dto.response.PortfolioPreviewResponse(id,
+                        "project", null, "image", true, false, null)).toList();
+        when(portfolioRepository.findPublicPreviewsByUserId(2L)).thenReturn(rows);
+        assertThat(service.portfolioPreview(1L, 2L).data()).hasSize(20);
+        verify(thumbnails, times(20)).forProject(eq(2L), anyLong(), eq("image"));
+        verify(portfolioRepository).findPublicPreviewsByUserId(2L);
+        verifyNoMoreInteractions(portfolioRepository);
+        verifyNoInteractions(presignEngine, uploadTicketRepository);
+    }
 
     @ParameterizedTest(name = "{0} actor cannot execute {1}")
     @MethodSource("blockedMutations")

@@ -18,6 +18,7 @@ import CamNecT.server.global.common.auth.AccountAccessGuard;
 import CamNecT.server.global.point.service.PointService;
 import CamNecT.server.global.storage.service.GlobalPresignMethods;
 import CamNecT.server.global.storage.service.PresignEngine;
+import CamNecT.server.domain.portfolio.service.PortfolioThumbnailUrls;
 import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import CamNecT.server.global.tag.repository.TagRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +47,7 @@ class ProfilePortfolioPreviewTest {
     private UserProfileRepository userProfileRepository;
     private PortfolioRepository portfolioRepository;
     private PublicUrlIssuer publicUrlIssuer;
+    private final PortfolioThumbnailUrls thumbnails = mock(PortfolioThumbnailUrls.class);
     private ProfileService profileService;
 
     @BeforeEach
@@ -70,7 +72,7 @@ class ProfilePortfolioPreviewTest {
                 mock(PresignEngine.class),
                 publicUrlIssuer,
                 mock(GlobalPresignMethods.class),
-                mock(PointService.class)
+                mock(PointService.class), thumbnails
         );
     }
 
@@ -79,12 +81,13 @@ class ProfilePortfolioPreviewTest {
         stubProfileUser(1L);
         PortfolioPreviewResponse ownerOnly = preview(11L, "portfolio/1/private.png", false);
         when(portfolioRepository.findPreviewsByUserId(1L)).thenReturn(List.of(ownerOnly));
-        when(publicUrlIssuer.issueImagePublicUrl(ownerOnly.thumbnailUrl())).thenReturn("owner-thumb");
+        when(thumbnails.forProject(1L, 11L, ownerOnly.thumbnailUrl())).thenReturn("owner-thumb");
 
         ProfileResponse response = profileService.getUserProfile(1L, 1L);
 
         assertThat(response.portfolioProjectList()).extracting(PortfolioPreviewResponse::portfolioId)
                 .containsExactly(11L);
+        assertThat(response.portfolioProjectList().getFirst().thumbnailUrl()).isEqualTo("owner-thumb");
         verify(portfolioRepository).findPreviewsByUserId(1L);
         verify(portfolioRepository, never()).findPublicPreviewsByUserId(1L);
     }
@@ -94,12 +97,13 @@ class ProfilePortfolioPreviewTest {
         stubProfileUser(2L);
         PortfolioPreviewResponse publicPreview = preview(22L, "portfolio/2/public.png", true);
         when(portfolioRepository.findPublicPreviewsByUserId(2L)).thenReturn(List.of(publicPreview));
-        when(publicUrlIssuer.issueImagePublicUrl(publicPreview.thumbnailUrl())).thenReturn("public-thumb");
+        when(thumbnails.forProject(2L, 22L, publicPreview.thumbnailUrl())).thenReturn("public-thumb");
 
         ProfileResponse response = profileService.getUserProfile(1L, 2L);
 
         assertThat(response.portfolioProjectList()).extracting(PortfolioPreviewResponse::portfolioId)
                 .containsExactly(22L);
+        assertThat(response.portfolioProjectList().getFirst().thumbnailUrl()).isEqualTo("public-thumb");
         verify(portfolioRepository).findPublicPreviewsByUserId(2L);
         verify(portfolioRepository, never()).findPreviewsByUserId(2L);
     }
@@ -111,14 +115,14 @@ class ProfilePortfolioPreviewTest {
         stubProfileUser(1L);
         when(portfolioRepository.findPreviewsByUserId(1L))
                 .thenReturn(List.of(preview(11L, storedThumbnail, true)));
-        when(publicUrlIssuer.issueImagePublicUrl(DEFAULT_THUMB_KEY)).thenReturn(DEFAULT_THUMB_URL);
+        when(thumbnails.forProject(1L, 11L, storedThumbnail)).thenReturn(DEFAULT_THUMB_URL);
 
         ProfileResponse response = profileService.getUserProfile(1L, 1L);
 
         assertThat(response.portfolioProjectList()).singleElement()
                 .extracting(PortfolioPreviewResponse::thumbnailUrl)
                 .isEqualTo(DEFAULT_THUMB_URL);
-        verify(publicUrlIssuer).issueImagePublicUrl(DEFAULT_THUMB_KEY);
+        verify(thumbnails).forProject(1L, 11L, storedThumbnail);
     }
 
     private void stubProfileUser(Long userId) {

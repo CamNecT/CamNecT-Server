@@ -13,7 +13,7 @@ import CamNecT.server.global.common.auth.UserId;
 import CamNecT.server.global.common.util.GlobalExceptionHandler;
 import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import CamNecT.server.global.storage.service.PresignEngine;
-import CamNecT.server.global.storage.service.PublicUrlIssuer;
+import CamNecT.server.domain.portfolio.service.PortfolioThumbnailUrls;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.models.media.Schema;
@@ -69,7 +69,7 @@ class PortfolioWriteContractTest {
         var service = new PortfolioService(
                 mock(UserRepository.class), mock(AccountAccessGuard.class), repository,
                 mock(PortfolioAssetRepository.class), mock(UploadTicketRepository.class),
-                mock(AuthorAssembler.class), mock(PresignEngine.class), mock(PublicUrlIssuer.class), attachments);
+                mock(AuthorAssembler.class), mock(PresignEngine.class), mock(PortfolioThumbnailUrls.class), attachments);
         mvc = MockMvcBuilders.standaloneSetup(new PortfolioController(service, attachments))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))

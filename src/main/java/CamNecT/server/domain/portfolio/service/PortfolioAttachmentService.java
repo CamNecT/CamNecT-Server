@@ -42,6 +42,7 @@ public class PortfolioAttachmentService {
 
     private final PortfolioAssetProps assetProps;
     private final PortfolioThumbnailProps thumbnailProps;
+    private final PortfolioThumbnailUrls thumbnails;
 
     /**
      * 썸네일 업로드 presign (단건)
@@ -175,15 +176,13 @@ public class PortfolioAttachmentService {
         if (newThumbnailKey != null) { // null이면 유지
             if (!hasText(newThumbnailKey) || DEFAULT_THUMB.equals(newThumbnailKey)) {
                 // 삭제 요청(또는 기본이미지로 명시)
-                String old = project.getThumbnailUrl();
-                if (hasText(old) && !DEFAULT_THUMB.equals(old)) deleteAfterCommit.add(old);
+                queueOldThumbnail(project, deleteAfterCommit);
                 project.updateThumbnail(DEFAULT_THUMB);
             } else if (!Objects.equals(newThumbnailKey, project.getThumbnailUrl())) {
                 // 교체
                 ensureThumbnailIsImage(newThumbnailKey);
 
-                String old = project.getThumbnailUrl();
-                if (hasText(old) && !DEFAULT_THUMB.equals(old)) deleteAfterCommit.add(old);
+                queueOldThumbnail(project, deleteAfterCommit);
 
                 String finalKey = consume(userId, project.getPortfolioId(), newThumbnailKey, finalThumbPrefix, UploadPurpose.PORTFOLIO_THUMBNAIL);
                 project.updateThumbnail(finalKey);
@@ -252,14 +251,18 @@ public class PortfolioAttachmentService {
     public void deleteAllFilesAfterCommit(PortfolioProject project) {
         Set<String> deleteAfterCommit = new HashSet<>();
 
-        String thumb = project.getThumbnailUrl();
-        if (hasText(thumb) && !DEFAULT_THUMB.equals(thumb)) deleteAfterCommit.add(thumb);
+        queueOldThumbnail(project, deleteAfterCommit);
 
         for (PortfolioAsset a : project.getAssets()) {
             if (hasText(a.getFileKey())) deleteAfterCommit.add(a.getFileKey());
         }
 
         globalPresignMethods.deleteAfterCommit(deleteAfterCommit);
+    }
+
+    private void queueOldThumbnail(PortfolioProject project, Set<String> keys) {
+        String owned = thumbnails.ownedKey(project.getUserId(), project.getPortfolioId(), project.getThumbnailUrl());
+        if (owned != null) keys.add(owned);
     }
 
     private String consume(Long userId, Long portfolioId, String keyFromClient, String finalPrefix, UploadPurpose purpose) {

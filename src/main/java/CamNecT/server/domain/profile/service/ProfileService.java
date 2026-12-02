@@ -12,6 +12,7 @@ import CamNecT.server.domain.chat.model.ChatRoom;
 import CamNecT.server.domain.chat.repository.ChatRoomRepository;
 import CamNecT.server.domain.portfolio.dto.response.PortfolioPreviewResponse;
 import CamNecT.server.domain.portfolio.repository.PortfolioRepository;
+import CamNecT.server.domain.portfolio.service.PortfolioThumbnailUrls;
 import CamNecT.server.domain.profile.dto.request.UpdateOnboardingRequest;
 import CamNecT.server.domain.profile.dto.request.UpdatePrivacyRequest;
 import CamNecT.server.domain.profile.dto.request.UpdateProfileImageRequest;
@@ -64,10 +65,6 @@ public class ProfileService {
     private static final Set<String> PROFILE_IMAGE_ALLOWED =
             Set.of("image/jpeg", "image/png", "image/webp");
 
-    private static final String LEGACY_DEFAULT_PORTFOLIO_THUMB = "기본이미지";
-    private static final String DEFAULT_PORTFOLIO_THUMB_KEY =
-            "camnect/portfolio/default/camnect_default_portfolio_thumbnail.png";
-
     private final UserRepository userRepository;
     private final AccountAccessGuard accountAccessGuard;
     private final CertificateRepository certificateRepository;
@@ -83,11 +80,13 @@ public class ProfileService {
     private final PublicUrlIssuer publicUrlIssuer;
     private final GlobalPresignMethods globalPresignMethods;
     private final PointService pointService;
+    private final PortfolioThumbnailUrls thumbnails;
 
     @Transactional(readOnly = true)
     public ProfileResponse getUserProfile(Long loginUserId, Long profileUserId) {
 
         Users user = userRepository.findByUserId(profileUserId)
+                .filter(found -> found.getStatus() != UserStatus.WITHDRAWN)
                 .orElseThrow(() -> new CustomException(
                         Objects.equals(loginUserId, profileUserId)
                                 ? AuthErrorCode.INVALID_TOKEN
@@ -123,7 +122,7 @@ public class ProfileService {
                 (isOwner
                         ? portfolioRepository.findPreviewsByUserId(profileUserId)
                         : portfolioRepository.findPublicPreviewsByUserId(profileUserId)).stream()
-                        .map(this::toCdnPreview)
+                        .map(row -> row.withThumbnailUrl(thumbnails.forProject(profileUserId, row.portfolioId(), row.thumbnailUrl())))
                         .toList();
 
         List<EducationResponse> educationResponses = showEducation
@@ -379,29 +378,7 @@ public class ProfileService {
         );
     }
 
-    private PortfolioPreviewResponse toCdnPreview(PortfolioPreviewResponse p) {
-        return new PortfolioPreviewResponse(
-                p.portfolioId(),
-                p.title(),
-                p.subtitle(),
-                portfolioThumbOrDefault(p.thumbnailUrl()),
-                p.isPublic(),
-                p.isFavorite(),
-                p.updatedAt()
-        );
-    }
 
-    private String portfolioThumbOrDefault(String key) {
-        String safeKey = StringUtils.hasText(key) && !LEGACY_DEFAULT_PORTFOLIO_THUMB.equals(key.trim())
-                ? key
-                : DEFAULT_PORTFOLIO_THUMB_KEY;
 
-        try {
-            String url = publicUrlIssuer.issueImagePublicUrl(safeKey);
-            return StringUtils.hasText(url) ? url : ("https://cdn.camnect.site/" + DEFAULT_PORTFOLIO_THUMB_KEY);
-        } catch (Exception e) {
-            log.warn("issueImagePublicUrl failed. key={}", safeKey, e);
-            return "https://cdn.camnect.site/" + DEFAULT_PORTFOLIO_THUMB_KEY;
-        }
-    }
+
 }
