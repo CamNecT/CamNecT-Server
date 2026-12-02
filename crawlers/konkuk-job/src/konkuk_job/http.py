@@ -105,4 +105,8 @@ class HttpClient:
         raw, mime = self.fetch(url, fields)
         if mime not in ('text/html', 'application/xhtml+xml'):
             raise SourceError('Expected HTML')
-        return raw.decode('utf-8-sig'), raw
+        try:
+            html = raw.decode('utf-8-sig')
+        except UnicodeDecodeError as exc:
+            raise SourceError('Invalid UTF-8 in source HTML') from exc
+        return html, raw

@@ -86,6 +86,31 @@ class ResumeTests(unittest.TestCase):
         self.assertTrue(self.store.get_failure('3'))
         self.assertEqual(1, self.store.get('2')['version'])
 
+    def test_invalid_detail_encoding_keeps_snapshot_and_allows_healthy_progress(self):
+        self.client.ids = ['3']
+        run(self.client, self.store)
+        previous = self.store.get('3')
+        self.client.ids = ['1', '2', '3']
+        self.store.save_pending([], ['3', '2', '1'])
+        valid_html = self.client.html
+        source = HttpClient(opener=Mock())
+        source.fetch = Mock(return_value=(b'\xff', 'text/html'))
+
+        def html(url, fields=None):
+            if '/3/artclView.do' in url:
+                return source.html(url, fields)
+            return valid_html(url, fields)
+
+        with patch.object(self.client, 'html', side_effect=html):
+            with self.assertRaisesRegex(SourceError, 'Some articles failed'):
+                run(self.client, self.store)
+        self.assertEqual(previous, self.store.get('3'))
+        self.assertEqual('source', self.store.get_failure('3')['phase'])
+        self.assertEqual(1, self.store.get('2')['version'])
+        self.assertEqual(['1'], self.store.get_pending())
+        self.assertEqual(1, run(self.client, self.store, max_articles=1)['deferred'])
+        self.assertEqual([], self.store.get_pending())
+
     def test_source_block_after_resume_still_alarms(self):
         run(self.client, self.store)
         self.client.error['2'] = SourceBlocked('403')
