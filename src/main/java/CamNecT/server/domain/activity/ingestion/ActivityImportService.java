@@ -201,6 +201,10 @@ public class ActivityImportService {
     private void cleanupAfterTransaction(String newKey, String oldKey) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCompletion(int status) {
+                if (status == STATUS_UNKNOWN) {
+                    log.warn("Commit outcome unknown, retained import thumbnails oldKey={} newKey={}", oldKey, newKey);
+                    return;
+                }
                 String key = status == STATUS_COMMITTED ? oldKey : newKey;
                 if (key == null || !key.contains("activity/imports/konkuk-4084/")) return;
                 try { files.delete(key); }

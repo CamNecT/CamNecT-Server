@@ -11,6 +11,7 @@ import CamNecT.server.global.storage.model.UploadRefType;
 import CamNecT.server.global.storage.model.UploadTicket;
 import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class PresignEngine {
 
@@ -296,7 +298,10 @@ public class PresignEngine {
 
                 @Override
                 public void afterCompletion(int status) {
-                    if (status != STATUS_COMMITTED) {
+                    if (status == STATUS_UNKNOWN) {
+                        log.warn("Commit outcome unknown, retained uploaded object key={}", finalKey);
+                    }
+                    if (status == STATUS_ROLLED_BACK) {
                         try {
                             s3.deleteObject(DeleteObjectRequest.builder()
                                     .bucket(s3Props.bucket())

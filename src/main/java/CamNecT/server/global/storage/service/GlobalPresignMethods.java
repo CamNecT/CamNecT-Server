@@ -128,7 +128,10 @@ public class GlobalPresignMethods {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
-                if (status == STATUS_COMMITTED) return;
+                if (status == STATUS_UNKNOWN) {
+                    log.warn("Commit outcome unknown, retained generated thumbnail key={}", keyToDeleteOnRollback);
+                }
+                if (status != STATUS_ROLLED_BACK) return;
 
                 try {
                     s3.deleteObject(DeleteObjectRequest.builder()
