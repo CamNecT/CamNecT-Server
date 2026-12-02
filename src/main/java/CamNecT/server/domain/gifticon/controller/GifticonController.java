@@ -29,7 +29,11 @@ public class GifticonController {
     private final GifticonService gifticonService;
     private final GifticonPurchaseService purchaseService;
 
-    @Operation(summary = "기프티콘 샵 홈(상품목록+내포인트)", description = "서버 캐시 DB의 상품목록, 사용자 포인트, 기본 수신 이메일을 한번에 내려줍니다.")
+    @Operation(summary = "기프티콘 샵 홈(상품목록+내포인트)", description = """
+            상품 목록, 사용자 포인트, 기본 수신 이메일을 조회합니다.
+            기본 정렬(POPULAR)은 10,000P 이하, 10,001~19,999P, 20,000P 이상 순이며 각 구간에서는 노출 점수가 높은 상품이 먼저 표시됩니다.
+            PRICE_ASC와 PRICE_DESC는 전체 목록을 가격순으로 정렬합니다.
+            """)
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 지원하지 않는 정렬값", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

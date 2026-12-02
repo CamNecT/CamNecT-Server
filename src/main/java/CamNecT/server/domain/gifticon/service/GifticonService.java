@@ -47,7 +47,7 @@ public class GifticonService {
         List<GifticonProduct> products = switch (sort) {
             case PRICE_ASC -> productRepository.findAllByIsActiveTrueOrderByPricePointsAscIdDesc();
             case PRICE_DESC -> productRepository.findAllByIsActiveTrueOrderByPricePointsDescIdDesc();
-            default -> productRepository.findAllByIsActiveTrueOrderBySortScoreDescIdDesc();
+            case POPULAR -> productRepository.findActiveInPopularOrder();
         };
 
         LocalDateTime lastSyncedAt = products.stream()
