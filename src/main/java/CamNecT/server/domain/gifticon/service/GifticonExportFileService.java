@@ -131,9 +131,9 @@ public class GifticonExportFileService {
                 columnIndex = writeCell(row, columnIndex, purchase.getBuyerEmail());
                 columnIndex = writeCell(row, columnIndex, purchase.getBuyerPhone());
                 columnIndex = writeCell(row, columnIndex, purchase.getProduct().getId());
-                columnIndex = writeCell(row, columnIndex, purchase.getProduct().getVendorProductCode());
-                columnIndex = writeCell(row, columnIndex, purchase.getProduct().getBrandName());
-                columnIndex = writeCell(row, columnIndex, purchase.getProduct().getProductName());
+                columnIndex = writeCell(row, columnIndex, purchase.vendorProductCodeForExport());
+                columnIndex = writeCell(row, columnIndex, purchase.brandNameForExport());
+                columnIndex = writeCell(row, columnIndex, purchase.productNameForExport());
                 columnIndex = writeCell(row, columnIndex, purchase.getUnitPricePoints());
                 columnIndex = writeCell(row, columnIndex, purchase.getQuantity());
                 columnIndex = writeCell(row, columnIndex, purchase.getTotalPricePoints());

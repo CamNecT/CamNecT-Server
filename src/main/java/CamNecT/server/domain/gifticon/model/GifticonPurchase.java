@@ -37,6 +37,18 @@ public class GifticonPurchase {
     @JoinColumn(name = "product_id", nullable = false)
     private GifticonProduct product;
 
+    @Column(name = "ordered_vendor_product_code", length = 100, updatable = false)
+    private String orderedVendorProductCode;
+
+    @Column(name = "ordered_brand_name", length = 100, updatable = false)
+    private String orderedBrandName;
+
+    @Column(name = "ordered_product_name", length = 200, updatable = false)
+    private String orderedProductName;
+
+    @Column(name = "ordered_image_url", length = 500, updatable = false)
+    private String orderedImageUrl;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "export_batch_id")
     private GifticonExportBatch exportBatch;
@@ -89,6 +101,18 @@ public class GifticonPurchase {
 
     @Column(name = "admin_memo", length = 500)
     private String adminMemo;
+
+    public String vendorProductCodeForExport() {
+        return orderedVendorProductCode != null ? orderedVendorProductCode : product.getVendorProductCode();
+    }
+
+    public String brandNameForExport() {
+        return orderedBrandName != null ? orderedBrandName : product.getBrandName();
+    }
+
+    public String productNameForExport() {
+        return orderedProductName != null ? orderedProductName : product.getProductName();
+    }
 
     public boolean isExported() {
         return exportBatch != null;
