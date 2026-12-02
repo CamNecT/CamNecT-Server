@@ -153,6 +153,17 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.store.put_meta(old, old, False)
 
+    def test_snapshot_meta_and_publication_version_stay_paired(self):
+        _, first = self.store.save_snapshot(self.record, b'first', None)
+        changed = {**self.record, 'title': 'updated'}
+        _, second = self.store.save_snapshot(changed, b'second', first)
+        self.assertEqual((1, 2), (first['version'], second['version']))
+        with self.assertRaises(RuntimeError):
+            self.store.save_snapshot(self.record, b'old', first)
+        for version in (2, 1):
+            self.store.save_publication('1', {'sourceVersion': version})
+        self.assertEqual(2, self.store.get_publication('1')['sourceVersion'])
+
     def test_failure_does_not_overwrite_previous_version(self):
         self.store.save(self.record, b'html')
         old = self.store.get('1')

@@ -28,6 +28,10 @@ class Store:
         old = self.get(record['articleId'])
         if expected_meta is not None and old != expected_meta:
             raise RuntimeError('Source changed before save; inspect before retrying')
+        outcome, _ = self.save_snapshot(record, raw_html, old)
+        return outcome
+
+    def save_snapshot(self, record, raw_html, old):
         digest, timestamp = content_hash(record), now()
         changed = old is None or old['contentHash'] != digest
         version = int(old['version']) + int(changed) if old else 1
@@ -45,7 +49,8 @@ class Store:
                 'lastSeenAt': timestamp, 'snapshotKey': key,
                 'title': record['title'], 'reviewStatus': 'PENDING'}
         self.put_meta(meta, old, changed)
-        return 'created' if old is None else 'updated' if changed else 'unchanged'
+        outcome = 'created' if old is None else 'updated' if changed else 'unchanged'
+        return outcome, meta
 
     def blob(self, data, extension='bin'):
         digest = hashlib.sha256(data).hexdigest()
@@ -119,6 +124,10 @@ class LocalStore(Store):
 
     def save_publication(self, article_id, receipt):
         with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            previous = self.get_publication(article_id)
+            if previous and previous['sourceVersion'] > receipt['sourceVersion']:
+                return
             self.db.execute('INSERT OR REPLACE INTO publications VALUES (?,?)', (article_id, encode(receipt).decode()))
 
     def all_metadata(self):
@@ -210,7 +219,24 @@ class AwsStore(Store):
         return json.loads(item['receipt']) if item else None
 
     def save_publication(self, article_id, receipt):
-        self.table.put_item(Item={'pk': f'PUBLISH#{self.source}#{article_id}', 'receipt': encode(receipt).decode()})
+        from botocore.exceptions import ClientError
+        pk = f'PUBLISH#{self.source}#{article_id}'
+        # Older rows only have a JSON receipt. Compare the observed value during rollout.
+        for attempt in range(3):
+            existing = self.table.get_item(Key={'pk': pk}, ConsistentRead=True).get('Item')
+            condition = {'ConditionExpression': 'attribute_not_exists(pk)'}
+            if existing:
+                if json.loads(existing['receipt'])['sourceVersion'] > receipt['sourceVersion']:
+                    return
+                condition = {'ConditionExpression': '#r = :previous',
+                             'ExpressionAttributeNames': {'#r': 'receipt'},
+                             'ExpressionAttributeValues': {':previous': existing['receipt']}}
+            try:
+                self.table.put_item(Item={'pk': pk, 'receipt': encode(receipt).decode()}, **condition)
+                return
+            except ClientError as error:
+                if error.response['Error']['Code'] != 'ConditionalCheckFailedException' or attempt == 2:
+                    raise
 
     def put_bytes(self, key, value):
         from botocore.exceptions import ClientError

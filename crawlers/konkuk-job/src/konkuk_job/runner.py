@@ -156,6 +156,7 @@ def run(client, store, max_articles=20, max_pages=20, seconds=480, publisher=Non
                 try:
                     if time.monotonic() >= client.deadline:
                         raise RunBudgetReached('TIME_BUDGET')
+                    old = store.get(article_id)
                     html, raw = client.html(articles[article_id])
                     record = parse_detail(html, article_id, student=student)
                     if not student:
@@ -166,12 +167,12 @@ def run(client, store, max_articles=20, max_pages=20, seconds=480, publisher=Non
                     summary['articleErrors'].append({'articleId': article_id, 'error': str(exc)})
                     store.record_failure(article_id, 'source', exc)
                     continue
-                result = store.save(record, raw)
+                result, saved = store.save_snapshot(record, raw, old)
                 summary[result] += 1
                 summary['processed'] += 1
                 if publisher:
                     try:
-                        receipt = publisher.publish(record, store.get(article_id), store)
+                        receipt = publisher.publish(record, saved, store)
                     except PublishError as exc:
                         if exc.fatal:
                             raise
