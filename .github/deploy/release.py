@@ -105,22 +105,27 @@ def configure_ocr(env, previous, container, stage):
     print("OCR enabled", expected, "worker", env["CAMNECT_OCR_WORKER_SHA"])
 
 
-def app_memory_limit(peak, host_total, ocr_enabled, configured_mib):
+def app_memory_limit(peak, host_total, ocr_enabled, configured_mib, previous_limit=0):
     mib = 1024 * 1024
     # Leave the worker limits and 384 MiB for the kernel, Docker and host services.
     available = host_total - (192 + (384 if ocr_enabled else 0) + 384) * mib
     if configured_mib:
         limit = int(configured_mib) * mib
+    elif previous_limit:
+        limit = previous_limit
     elif peak:
         limit = ((peak * 5 // 4 + mib - 1) // mib) * mib
     else:
         raise ValueError("Set CAMNECT_APP_MEMORY_MIB after measuring the app under load")
-    if limit <= 0 or limit > available or (peak and limit < peak):
-        raise ValueError("App memory limit is outside the observed peak and host budget")
+    minimum = max(1, previous_limit, peak)
+    if not minimum <= limit <= available:
+        raise ValueError(f"App memory limit {limit} bytes is outside the allowed range "
+                         f"({minimum} to {available} bytes)")
     return str(limit)
 
 
-def configure_memory(env, previous, running):
+def configure_memory(env, previous, app):
+    running = app and app["State"]["Running"]
     result = run("docker", "exec", "camnect-server", "sh", "-c",
                  "cat /sys/fs/cgroup/memory.peak 2>/dev/null || "
                  "cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes 2>/dev/null || true", output=True).strip() if running else ""
@@ -128,9 +133,13 @@ def configure_memory(env, previous, running):
     meminfo = Path("/proc/meminfo").read_text().splitlines()
     total = int(next(line.split()[1] for line in meminfo if line.startswith("MemTotal:"))) * 1024
     manual = env.get("CAMNECT_APP_MEMORY_MIB")
-    if not manual and previous.get("CAMNECT_APP_MEMORY_BYTES"):
-        manual = int(previous["CAMNECT_APP_MEMORY_BYTES"]) // (1024 * 1024)
-    env["CAMNECT_APP_MEMORY_BYTES"] = app_memory_limit(peak, total, bool(env["COMPOSE_PROFILES"]), manual)
+    container_limit = app["HostConfig"]["Memory"] if app else None
+    previous_limit = max(container_limit or 0, int(previous.get("CAMNECT_APP_MEMORY_BYTES") or 0))
+    # An uncapped JVM sizes its heap against the host. Its peak is not a floor for a tested capped JVM.
+    first_explicit_limit = manual and container_limit == 0 and previous_limit == 0
+    required_peak = 0 if first_explicit_limit else peak
+    env["CAMNECT_APP_MEMORY_BYTES"] = app_memory_limit(required_peak, total, bool(env["COMPOSE_PROFILES"]),
+                                                       manual, previous_limit)
     print("App memory in bytes: observed peak", peak, "limit", env["CAMNECT_APP_MEMORY_BYTES"])
 
 
@@ -169,7 +178,7 @@ def release(stage):
         raise RuntimeError("Previously enabled OCR worker is missing")
     previous["COMPOSE_PROFILES"] = "image-suggestions" if previous_image else ""
     configure_ocr(env, previous, previous_image, stage)
-    configure_memory(env, previous, running)
+    configure_memory(env, previous, app)
     env["CAMNECT_TAG_WORKER_SHA"] = digest(stage / "tag-suggestions/worker.py")
     base = "http://127.0.0.1:"
     health = base + "8082/actuator/health/readiness"
