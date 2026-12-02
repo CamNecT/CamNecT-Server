@@ -35,6 +35,8 @@ public class JwtUtil {
     private final long accessTokenExpirationMs;
     private final long refreshTokenExpirationMs;
     private final long verificationTokenExpirationMs;
+    @Value("${jwt.password-reset-token-expiration-ms:900000}")
+    private long passwordResetTokenExpirationMs = 900000L;
 
     public JwtUtil(
             @Value("${jwt.secret}") String secret,
@@ -63,7 +65,7 @@ public class JwtUtil {
     }
 
     public String generatePasswordResetToken(Long userId, UserRole role, String passwordHash) {
-        return tokenBuilder(userId, role, TokenType.PASSWORD_RESET, verificationTokenExpirationMs)
+        return tokenBuilder(userId, role, TokenType.PASSWORD_RESET, passwordResetTokenExpirationMs)
                 .claim(CLAIM_PASSWORD_FINGERPRINT, passwordFingerprint(passwordHash))
                 .compact();
     }

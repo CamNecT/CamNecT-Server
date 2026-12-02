@@ -10,6 +10,7 @@ import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.domain.verification.email.event.EmailVerificationCodeIssuedEvent;
 import CamNecT.server.domain.verification.email.model.EmailVerificationLockBucket;
 import CamNecT.server.domain.verification.email.model.EmailVerificationToken;
+import CamNecT.server.domain.verification.email.model.EmailTokenFixtures;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationLockBucketRepository;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationTokenRepository;
 import CamNecT.server.global.jwt.util.JwtUtil;
@@ -79,7 +80,7 @@ class EmailVerificationServiceIssuanceTest {
                 jwtUtil,
                 applicationEventPublisher,
                 transactionTemplate,
-                CLOCK
+                CLOCK, EmailTokenFixtures.VERIFIER
         );
         ReflectionTestUtils.setField(service, "expirationMinutes", 30L);
         ReflectionTestUtils.setField(service, "resendCooldownSeconds", 60L);
@@ -92,7 +93,7 @@ class EmailVerificationServiceIssuanceTest {
     @Test
     void signupResendWithinCooldownKeepsCurrentCodeAndResponseContract() {
         short bucketId = stubBucket(EMAIL);
-        EmailVerificationToken latest = EmailVerificationToken.issueForEmail(
+        EmailVerificationToken latest = EmailTokenFixtures.legacy(
                 EMAIL,
                 CODE,
                 30,
@@ -117,7 +118,7 @@ class EmailVerificationServiceIssuanceTest {
     @Test
     void signupResendAtCooldownBoundaryIssuesOneReplacement() {
         stubBucket(EMAIL);
-        EmailVerificationToken latest = EmailVerificationToken.issueForEmail(
+        EmailVerificationToken latest = EmailTokenFixtures.legacy(
                 EMAIL,
                 CODE,
                 30,
@@ -143,13 +144,14 @@ class EmailVerificationServiceIssuanceTest {
                 ArgumentCaptor.forClass(EmailVerificationCodeIssuedEvent.class);
         verify(applicationEventPublisher).publishEvent(eventCaptor.capture());
         assertThat(eventCaptor.getValue().email()).isEqualTo(EMAIL);
-        assertThat(issued.matchesCode(eventCaptor.getValue().code())).isTrue();
+        assertThat(EmailTokenFixtures.VERIFIER.matches(issued.getCodeHash(), ACTIVE_EMAIL,
+                CamNecT.server.domain.verification.email.model.EmailCodeVerifier.Purpose.SIGNUP, eventCaptor.getValue().code())).isTrue();
     }
 
     @Test
     void expiredTokenBypassesCooldown() {
         stubBucket(EMAIL);
-        EmailVerificationToken activeToken = EmailVerificationToken.issueForEmail(
+        EmailVerificationToken activeToken = EmailTokenFixtures.legacy(
                 EMAIL,
                 CODE,
                 0,
@@ -170,7 +172,7 @@ class EmailVerificationServiceIssuanceTest {
     @Test
     void lockedTokenCannotBypassTheIssuanceCooldown() {
         stubBucket(EMAIL);
-        EmailVerificationToken locked = EmailVerificationToken.issueForEmail(
+        EmailVerificationToken locked = EmailTokenFixtures.legacy(
                 EMAIL,
                 CODE,
                 30,

@@ -11,6 +11,7 @@ import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.domain.verification.email.event.EmailVerificationCodeIssuedEvent;
 import CamNecT.server.domain.verification.email.model.EmailTokenUtil;
+import CamNecT.server.domain.verification.email.model.EmailCodeVerifier;
 import CamNecT.server.domain.verification.email.model.EmailVerificationToken;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationLockBucketRepository;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationTokenRepository;
@@ -52,6 +53,7 @@ public class EmailVerificationService {
     private final ApplicationEventPublisher applicationEventPublisher;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final EmailCodeVerifier verifier;
 
     @Value("${app.auth.email-verification.expiration-minutes:30}")
     private long expirationMinutes;
@@ -119,6 +121,7 @@ public class EmailVerificationService {
             Users user = userRepository.findByIdForUpdate(userId)
                     .orElseThrow(() -> new CustomException(AuthErrorCode.USER_NOT_FOUND));
 
+            var tokenPurpose = EmailCodeVerifier.Purpose.PASSWORD_RESET;
             PasswordService.validateRecoverableUser(user);
             String authoritativeEmail = user.getEmail();
             lockEmailBucket(authoritativeEmail);
@@ -131,7 +134,7 @@ public class EmailVerificationService {
             if (token.isExpired(now)) throw new CustomException(VerificationErrorCode.CODE_EXPIRED_OR_USED);
             if (token.isLocked()) throw new CustomException(VerificationErrorCode.TOO_MANY_ATTEMPTS);
 
-            if (!token.matchesCode(req.code())) {
+            if (!verifier.matches(token.getCodeHash(), canonicalEmail(token.getEmail()), tokenPurpose, req.code())) {
                 token.increaseAttempt();
                 return VerificationTransactionResult.failure(token.isLocked()
                         ? VerificationErrorCode.TOO_MANY_ATTEMPTS
@@ -143,7 +146,7 @@ public class EmailVerificationService {
 
             String resetToken = jwtUtil.generatePasswordResetToken(
                     user.getUserId(), user.getRole(), user.getPasswordHash());
-            long expiresMinutes = jwtUtil.getVerificationTokenExpirationMs() / 60000L;
+            long expiresMinutes = jwtUtil.getPasswordResetTokenExpirationMs() / 60000L;
 
             return VerificationTransactionResult.success(
                     new VerifyPasswordResetEmailResponse(resetToken, expiresMinutes)
@@ -171,6 +174,7 @@ public class EmailVerificationService {
             String normalizedEmail = normalize(req.email());
             lockEmailBucket(normalizedEmail);
 
+            var tokenPurpose = EmailCodeVerifier.Purpose.SIGNUP;
             if (userRepository.existsByEmail(normalizedEmail)) {
                 throw new CustomException(AuthErrorCode.EMAIL_ALREADY_EXISTS);
             }
@@ -183,7 +187,7 @@ public class EmailVerificationService {
             if (token.isExpired(now)) throw new CustomException(VerificationErrorCode.CODE_EXPIRED_OR_USED);
             if (token.isLocked()) throw new CustomException(VerificationErrorCode.TOO_MANY_ATTEMPTS);
 
-            if (!token.matchesCode(req.code())) {
+            if (!verifier.matches(token.getCodeHash(), canonicalEmail(token.getEmail()), tokenPurpose, req.code())) {
                 token.increaseAttempt();
                 return VerificationTransactionResult.failure(token.isLocked()
                         ? VerificationErrorCode.TOO_MANY_ATTEMPTS
@@ -215,7 +219,8 @@ public class EmailVerificationService {
         EmailVerificationToken activeToken = tokenRepository.findByActiveEmail(activeEmail).orElse(null);
         if (activeToken != null
                 && !activeToken.isExpired(now)
-                && isCoolingDown(activeToken, now)) {
+                && isCoolingDown(activeToken, now)
+                && (activeToken.getUser() == null) == (tokenOwner == null)) {
             if (tokenOwner != null) {
                 activeToken.linkUser(tokenOwner);
             }
@@ -228,15 +233,9 @@ public class EmailVerificationService {
         tokenRepository.deleteByActiveEmail(activeEmail);
 
         String rawCode = EmailTokenUtil.new6DigitCode();
-        EmailVerificationToken token = EmailVerificationToken.issueForEmail(
-                email,
-                rawCode,
-                expirationMinutes,
-                now
-        );
-        if (tokenOwner != null) {
-            token.linkUser(tokenOwner);
-        }
+        var purpose = tokenOwner == null ? EmailCodeVerifier.Purpose.SIGNUP : EmailCodeVerifier.Purpose.PASSWORD_RESET;
+        EmailVerificationToken token = EmailVerificationToken.issue(email, tokenOwner,
+                verifier.create(activeEmail, purpose, rawCode), expirationMinutes, now);
         tokenRepository.save(token);
 
         applicationEventPublisher.publishEvent(

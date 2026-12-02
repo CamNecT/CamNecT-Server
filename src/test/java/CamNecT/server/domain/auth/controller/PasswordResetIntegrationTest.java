@@ -5,6 +5,7 @@ import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.domain.verification.email.model.EmailVerificationToken;
+import CamNecT.server.domain.verification.email.model.EmailTokenFixtures;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationTokenRepository;
 import CamNecT.server.global.jwt.util.JwtUtil;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -51,7 +52,7 @@ class PasswordResetIntegrationTest {
     @Test
     void verifiedResetTokenChangesPasswordOnceAndRejectsReplay() throws Exception {
         Users user = createRecoverableUser();
-        tokenRepository.save(EmailVerificationToken.issueForEmail(user.getEmail(), VALID_CODE, 30));
+        tokenRepository.save(EmailTokenFixtures.legacy(user.getEmail(), VALID_CODE, 30));
 
         String verifyBody = mockMvc.perform(post("/api/auth/password/reset/email/verify")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -87,7 +88,7 @@ class PasswordResetIntegrationTest {
     @Test
     void fifthWrongCodeLocksVerificationAndPersistsAttemptCount() throws Exception {
         Users user = createRecoverableUser();
-        tokenRepository.saveAndFlush(EmailVerificationToken.issueForEmail(user.getEmail(), VALID_CODE, 30));
+        tokenRepository.saveAndFlush(EmailTokenFixtures.legacy(user.getEmail(), VALID_CODE, 30));
 
         for (int attempt = 1; attempt <= 4; attempt++) {
             verifyWrongCode(user.getEmail())

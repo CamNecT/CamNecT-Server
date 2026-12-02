@@ -6,6 +6,7 @@ import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.repository.UserProfileRepository;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.domain.verification.email.model.EmailVerificationToken;
+import CamNecT.server.domain.verification.email.model.EmailTokenFixtures;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationTokenRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -51,7 +52,7 @@ class SignupEmailVerificationIntegrationTest {
         String suffix = suffix();
         String email = "pending-" + suffix + "@example.com";
         String username = "pending-" + suffix;
-        tokenRepository.saveAndFlush(EmailVerificationToken.issueForEmail(email, VALID_CODE, 30));
+        tokenRepository.saveAndFlush(EmailTokenFixtures.legacy(email, VALID_CODE, 30));
 
         assertThat(userRepository.findByEmail(email)).isEmpty();
 
@@ -69,7 +70,7 @@ class SignupEmailVerificationIntegrationTest {
         String suffix = suffix();
         String email = "attempt-" + suffix + "@example.com";
         EmailVerificationToken issued = tokenRepository.saveAndFlush(
-                EmailVerificationToken.issueForEmail(email, VALID_CODE, 30)
+                EmailTokenFixtures.legacy(email, VALID_CODE, 30)
         );
 
         for (int attempt = 1; attempt <= 4; attempt++) {
@@ -96,7 +97,7 @@ class SignupEmailVerificationIntegrationTest {
         String email = "verified-" + suffix + "@example.com";
         String username = "verified-" + suffix;
         EmailVerificationToken issued = tokenRepository.saveAndFlush(
-                EmailVerificationToken.issueForEmail(email, VALID_CODE, 30)
+                EmailTokenFixtures.legacy(email, VALID_CODE, 30)
         );
 
         verifySignup(email, username, VALID_CODE)
@@ -118,7 +119,7 @@ class SignupEmailVerificationIntegrationTest {
     void retryAfterCompletedSignupUsesTheExistingConflictContract() throws Exception {
         String username = "retry-" + suffix();
         String email = username + "@example.com";
-        tokenRepository.saveAndFlush(EmailVerificationToken.issueForEmail(email, VALID_CODE, 30));
+        tokenRepository.saveAndFlush(EmailTokenFixtures.legacy(email, VALID_CODE, 30));
         verifySignup(email, username, VALID_CODE)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").isNumber())
@@ -136,14 +137,14 @@ class SignupEmailVerificationIntegrationTest {
         String firstSuffix = suffix();
         String duplicateUsername = "duplicate-" + suffix();
         String firstEmail = "first-" + firstSuffix + "@example.com";
-        tokenRepository.saveAndFlush(EmailVerificationToken.issueForEmail(firstEmail, VALID_CODE, 30));
+        tokenRepository.saveAndFlush(EmailTokenFixtures.legacy(firstEmail, VALID_CODE, 30));
 
         verifySignup(firstEmail, duplicateUsername, VALID_CODE)
                 .andExpect(status().isOk());
 
         String secondSuffix = suffix();
         String secondEmail = "second-" + secondSuffix + "@example.com";
-        tokenRepository.saveAndFlush(EmailVerificationToken.issueForEmail(secondEmail, VALID_CODE, 30));
+        tokenRepository.saveAndFlush(EmailTokenFixtures.legacy(secondEmail, VALID_CODE, 30));
 
         verifySignup(secondEmail, duplicateUsername, VALID_CODE)
                 .andExpect(status().isConflict())
@@ -157,7 +158,7 @@ class SignupEmailVerificationIntegrationTest {
         phoneProperties.setRolloutMode(CamNecT.server.domain.verification.phone.PhoneVerificationProperties.RolloutMode.VERIFIED_PHONE);
         try {
             String email = "missing-phone-" + suffix() + "@example.com";
-            EmailVerificationToken issued = tokenRepository.saveAndFlush(EmailVerificationToken.issueForEmail(email, VALID_CODE, 30));
+            EmailVerificationToken issued = tokenRepository.saveAndFlush(EmailTokenFixtures.legacy(email, VALID_CODE, 30));
             mockMvc.perform(post("/api/auth/signup/email/verify").contentType(MediaType.APPLICATION_JSON)
                     .content(json(Map.of("email", email, "code", VALID_CODE, "username", "new-" + suffix(),
                             "password", "password1", "name", "user", "agreements", Map.of("serviceTerms", true, "privacyTerms", true)))))
@@ -173,7 +174,7 @@ class SignupEmailVerificationIntegrationTest {
     @Test
     void legacyRolloutAcceptsSignupFromExistingClientWithoutPhone() throws Exception {
         String email = "legacy-phone-" + suffix() + "@example.com";
-        tokenRepository.saveAndFlush(EmailVerificationToken.issueForEmail(email, VALID_CODE, 30));
+        tokenRepository.saveAndFlush(EmailTokenFixtures.legacy(email, VALID_CODE, 30));
         mockMvc.perform(post("/api/auth/signup/email/verify").contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("email", email, "code", VALID_CODE, "username", "legacy-" + suffix(),
                                 "password", "password1", "name", "user", "agreements", Map.of("serviceTerms", true, "privacyTerms", true)))))
@@ -184,7 +185,7 @@ class SignupEmailVerificationIntegrationTest {
     @Test
     void legacySignupPhoneFieldIsIgnoredAndMustBeRegisteredInMyPage() throws Exception {
         String email = "ignored-phone-" + suffix() + "@example.com";
-        tokenRepository.saveAndFlush(EmailVerificationToken.issueForEmail(email, VALID_CODE, 30));
+        tokenRepository.saveAndFlush(EmailTokenFixtures.legacy(email, VALID_CODE, 30));
         mockMvc.perform(post("/api/auth/signup/email/verify").contentType(MediaType.APPLICATION_JSON)
                 .content(json(Map.of("email", email, "code", VALID_CODE, "username", "ignored-" + suffix(),
                         "password", "password1", "name", "user", "phoneNum", "01012345678",

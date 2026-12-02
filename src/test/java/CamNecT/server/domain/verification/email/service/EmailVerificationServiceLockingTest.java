@@ -10,6 +10,7 @@ import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.domain.verification.email.model.EmailVerificationLockBucket;
 import CamNecT.server.domain.verification.email.model.EmailVerificationToken;
+import CamNecT.server.domain.verification.email.model.EmailTokenFixtures;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationLockBucketRepository;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationTokenRepository;
 import CamNecT.server.global.common.exception.CustomException;
@@ -74,7 +75,7 @@ class EmailVerificationServiceLockingTest {
                 jwtUtil,
                 applicationEventPublisher,
                 transactionTemplate,
-                CLOCK
+                CLOCK, EmailTokenFixtures.VERIFIER
         );
         when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
@@ -93,7 +94,7 @@ class EmailVerificationServiceLockingTest {
                 .role(UserRole.USER)
                 .status(UserStatus.ACTIVE)
                 .build();
-        EmailVerificationToken token = EmailVerificationToken.issueForEmail(
+        EmailVerificationToken token = EmailTokenFixtures.legacy(
                 EMAIL,
                 CODE,
                 30,
@@ -110,7 +111,7 @@ class EmailVerificationServiceLockingTest {
                 .thenReturn(Optional.of(token));
         when(jwtUtil.generatePasswordResetToken(1L, UserRole.USER, "latest-password-hash"))
                 .thenReturn("reset-token");
-        when(jwtUtil.getVerificationTokenExpirationMs()).thenReturn(1_800_000L);
+        when(jwtUtil.getPasswordResetTokenExpirationMs()).thenReturn(1_800_000L);
 
         VerifyPasswordResetEmailResponse response = service.verifyPasswordResetEmail(
                 new VerifyPasswordResetEmailRequest(EMAIL, CODE)
