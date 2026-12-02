@@ -520,7 +520,7 @@ public class PostServiceImpl implements PostService {
             throw new CustomException(CommunityErrorCode.POST_NOT_PUBLISHED);
         }
 
-        if (!postAccessPolicy.isPaywallActive(post)) {
+        if (user.getRole() == UserRole.ADMIN || !postAccessPolicy.isPaywallActive(post)) {
             int bal = pointService.getBalance(user.getUserId());
             return new PurchasePostAccessResponse(postId, ContentAccessStatus.GRANTED, bal, true);
         }
