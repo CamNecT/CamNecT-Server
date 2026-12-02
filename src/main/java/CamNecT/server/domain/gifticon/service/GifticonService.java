@@ -15,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -31,6 +33,7 @@ public class GifticonService {
     private final GifticonVendorClient vendorClient;
     private final UserRepository userRepository;
     private final PhoneVerificationProperties phoneProperties;
+    private final TransactionTemplate transaction;
 
     @Value("${app.gifticon.vendor.enabled:false}")
     private boolean vendorEnabled;
@@ -87,7 +90,7 @@ public class GifticonService {
     /**
      * (스케줄러에서 호출) 업체 상품목록을 받아 DB 캐시 갱신
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void syncCatalogFromVendor() {
         if (!vendorEnabled) return;
 
@@ -100,7 +103,10 @@ public class GifticonService {
             throw new CustomException(ErrorCode.INTERNAL_ERROR, e);
         }
 
-        // 검증된 공급자 응답에서 표시 상품이 없으면 기존 상품을 모두 판매 중지한다.
+        transaction.executeWithoutResult(status -> updateCatalog(vendorProducts, syncedAt));
+    }
+
+    private void updateCatalog(List<GifticonProduct.VendorSnapshot> vendorProducts, LocalDateTime syncedAt) {
 
         List<GifticonProduct> existing = productRepository.findAll();
         Map<String, GifticonProduct> existingMap = existing.stream()

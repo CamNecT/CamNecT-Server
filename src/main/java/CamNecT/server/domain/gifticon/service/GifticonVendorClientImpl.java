@@ -3,7 +3,7 @@ package CamNecT.server.domain.gifticon.service;
 import CamNecT.server.domain.gifticon.model.GifticonProduct;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.ErrorCode;
-import lombok.RequiredArgsConstructor;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
@@ -15,10 +15,21 @@ import java.util.HashSet;
 import java.util.List;
 
 @Component
-@RequiredArgsConstructor
 public class GifticonVendorClientImpl implements GifticonVendorClient {
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
+
+    public GifticonVendorClientImpl(
+            @Value("${app.gifticon.vendor.connect-timeout-ms:3000}") int connectTimeoutMs,
+            @Value("${app.gifticon.vendor.read-timeout-ms:10000}") int readTimeoutMs) {
+        if (connectTimeoutMs < 1 || readTimeoutMs < 1) {
+            throw new IllegalArgumentException("Gifticon vendor timeouts must be positive");
+        }
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(connectTimeoutMs);
+        factory.setReadTimeout(readTimeoutMs);
+        restTemplate = new RestTemplate(factory);
+    }
     private final SendBAuthEncoder authEncoder = new SendBAuthEncoder();
 
     @Value("${app.gifticon.vendor.base-url:}")
