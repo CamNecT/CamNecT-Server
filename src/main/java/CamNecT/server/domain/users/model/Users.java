@@ -4,12 +4,14 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
+@DynamicUpdate
 @Table(
         name = "Users",
         indexes = @Index(name = "idx_users_status_user_id", columnList = "status,user_id")
@@ -84,6 +86,13 @@ public class Users {
     private LocalDateTime updatedAt;
 
 
+
+    @Column(name = "last_access_at")
+    private LocalDateTime lastAccessAt;
+
+    public void markAccess(LocalDateTime at) {
+        if (lastAccessAt == null || at.isAfter(lastAccessAt)) lastAccessAt = at;
+    }
 
     public void changeStatus(UserStatus newStatus) {
         this.status = newStatus;

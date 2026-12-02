@@ -8,6 +8,7 @@ public record AlumniPreviewResponse(
         String userName,
         UserProfileDto userProfile,
         List<String> tagList,
-        Boolean hasChat
+        Boolean hasChat,
+        java.time.LocalDateTime lastAccessAt
 ) {
 }
