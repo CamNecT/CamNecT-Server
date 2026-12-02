@@ -79,7 +79,7 @@ public class ChatRoomController {
     @Operation(summary = "내 채팅방 목록 페이지 조회", description = "마지막 활동 시각과 방 ID를 함께 넘겨 다음 페이지를 조회합니다. 전체 미읽음은 선택한 요청 타입 기준입니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 방 목록 커서 또는 페이지 크기", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 잘못된 방 목록 커서 또는 페이지 크기", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     @GetMapping("/rooms/page")
     public ApiResponse<ChatRoomPage> roomPage(@UserId Long userId,
@@ -112,7 +112,8 @@ public class ChatRoomController {
     @Operation(summary = "메시지 이력 페이지 조회", description = "기본은 최근 메시지입니다. beforeId 이전 또는 fromId 이상을 요청할 수 있습니다. 결과는 시간순이고 hasMore는 요청 방향 기준입니다. 이력 조회는 읽음 상태를 변경하지 않습니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 메시지 커서 또는 페이지 크기", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 잘못된 메시지 커서 또는 페이지 크기", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "48402 참여 중인 채팅방을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     @GetMapping("/room/{roomId}/messages")
     public ApiResponse<ChatMessagePage> messages(@UserId Long userId, @PathVariable @Positive Long roomId,
@@ -124,7 +125,8 @@ public class ChatRoomController {
     @Operation(summary = "화면에 표시한 메시지 범위 읽음 확인", description = "첫 미읽음을 포함하는 연속 구간만 반영합니다. 응답의 firstUnreadMessageId부터 다음 구간을 조회할 수 있습니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 메시지 범위 또는 다른 방의 메시지 ID", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 잘못된 메시지 범위 또는 다른 방의 메시지 ID", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "48302 해당 방의 읽음 상태를 변경할 권한이 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     @PutMapping("/room/{roomId}/read")
     public ApiResponse<ChatReadResult> acknowledge(@UserId Long userId, @PathVariable @Positive Long roomId,
