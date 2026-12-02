@@ -23,7 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.*;
 
-@DataJpaTest(showSql = false)
+@DataJpaTest(showSql = false, properties = "spring.datasource.name=admin-announcement-job-test")
+@org.springframework.test.annotation.DirtiesContext
 @Import(QuerydslConfig.class)
 @ActiveProfiles("test")
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
