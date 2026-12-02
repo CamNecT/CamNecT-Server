@@ -10,7 +10,7 @@ import CamNecT.server.domain.auth.service.SignupService;
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.domain.verification.email.event.EmailVerificationCodeIssuedEvent;
-import CamNecT.server.domain.verification.email.model.EmailTokenUtil;
+import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.verification.email.model.EmailCodeVerifier;
 import CamNecT.server.domain.verification.email.model.EmailVerificationToken;
 import CamNecT.server.domain.verification.email.repository.EmailVerificationLockBucketRepository;
@@ -29,6 +29,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.data.domain.PageRequest;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -222,15 +224,61 @@ public class EmailVerificationService {
         return unwrap(result);
     }
 
+    @Scheduled(fixedDelayString = "${app.auth.email-verification.retry-delay-ms:30000}", initialDelay = 30_000)
+    public void retryPendingDeliveries() {
+        var due = tokenRepository.findDueDeliveries(LocalDateTime.now(clock), PageRequest.of(0, 10));
+        for (Long id : due) {
+            var issued = transactionTemplate.execute(status -> retryIfDue(id));
+            if (issued == null) continue;
+            try {
+                deliver(issued);
+            } catch (CustomException failure) {
+                if (failure.getErrorCode() != VerificationErrorCode.MAIL_SEND_FAILED) throw failure;
+            }
+        }
+    }
+
+    private EmailVerificationCodeIssuedEvent retryIfDue(Long id) {
+        EmailVerificationToken token = tokenRepository.lockDelivery(id).orElse(null);
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (token == null || !token.isDeliveryDue(now)) return null;
+        Users owner = token.getUser();
+        boolean eligible = owner == null ? !userRepository.existsByEmail(token.getEmail())
+                : owner.getStatus() != UserStatus.WITHDRAWN && owner.getStatus() != UserStatus.SUSPENDED
+                        && emailsEqual(owner.getEmail(), token.getEmail());
+        if (!eligible) {
+            token.markUsed(now);
+            return null;
+        }
+        // Pending records signed before a key rotation cannot be mailed. Release the active slot for a fresh request.
+        if (!verifier.canDeliver(token.getCodeHash(), token.getActiveEmail(), purposeOf(token))) {
+            token.markUsed(now);
+            return null;
+        }
+        return claimDelivery(token, now);
+    }
+
+    private EmailCodeVerifier.Purpose purposeOf(EmailVerificationToken token) {
+        return token.getUser() == null ? EmailCodeVerifier.Purpose.SIGNUP : EmailCodeVerifier.Purpose.PASSWORD_RESET;
+    }
+
+    private EmailVerificationCodeIssuedEvent claimDelivery(EmailVerificationToken token, LocalDateTime now) {
+        String code = verifier.deliveryCode(token.getCodeHash(), token.getActiveEmail(), purposeOf(token));
+        token.claimDelivery(now);
+        long remaining = Math.max(1, java.time.Duration.between(now, token.getExpiresAt()).toMinutes());
+        return new EmailVerificationCodeIssuedEvent(token.getId(), token.getDeliveryAttempts(), token.getEmail(), code, remaining);
+    }
+
     private EmailVerificationCodeIssuedEvent issueCodeUnlessCoolingDown(String email, Users tokenOwner) {
         LocalDateTime now = LocalDateTime.now(clock);
         String activeEmail = canonicalEmail(email);
-        EmailVerificationToken activeToken = tokenRepository.findByActiveEmail(activeEmail).orElse(null);
+        EmailVerificationToken activeToken = tokenRepository.findByActiveEmailForUpdate(activeEmail).orElse(null);
         if (activeToken != null
                 && !activeToken.isExpired(now)
                 && isCoolingDown(activeToken, now)
                 && (activeToken.getUser() == null) == (tokenOwner == null)) {
             if (activeToken.isDeliveryPending()) {
+                if (activeToken.isDeliveryDue(now)) return claimDelivery(activeToken, now);
                 throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED);
             }
             return null;
@@ -240,13 +288,11 @@ public class EmailVerificationService {
         // observe the superseded token and the replacement at the same time.
         tokenRepository.deleteByActiveEmail(activeEmail);
 
-        String rawCode = EmailTokenUtil.new6DigitCode();
         var purpose = tokenOwner == null ? EmailCodeVerifier.Purpose.SIGNUP : EmailCodeVerifier.Purpose.PASSWORD_RESET;
         EmailVerificationToken token = EmailVerificationToken.issue(email, tokenOwner,
-                verifier.create(activeEmail, purpose, rawCode), expirationMinutes, now);
-        token.markDeliveryPending();
+                verifier.issue(activeEmail, purpose), expirationMinutes, now);
         tokenRepository.save(token);
-        return new EmailVerificationCodeIssuedEvent(token.getId(), email, rawCode, expirationMinutes);
+        return claimDelivery(token, now);
     }
 
     private long deliver(EmailVerificationCodeIssuedEvent issued) {
@@ -254,7 +300,8 @@ public class EmailVerificationService {
             try {
                 applicationEventPublisher.publishEvent(issued);
             } catch (RuntimeException failure) {
-                transactionTemplate.execute(status -> tokenRepository.discardPending(issued.tokenId()));
+                transactionTemplate.execute(status -> tokenRepository.scheduleRetry(issued.tokenId(), issued.attempt(),
+                        LocalDateTime.now(clock).plusSeconds(15L * issued.attempt())));
                 throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED);
             }
             transactionTemplate.execute(status -> tokenRepository.markDelivered(issued.tokenId()));

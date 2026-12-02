@@ -50,8 +50,21 @@ public class EmailVerificationToken {
     @Column(name = "delivery_pending", nullable = false)
     private boolean deliveryPending;
 
-    public void markDeliveryPending() {
+    @Column(name = "delivery_attempts", nullable = false)
+    private int deliveryAttempts;
+
+    @Column(name = "next_delivery_at")
+    private LocalDateTime nextDeliveryAt;
+
+    public void claimDelivery(LocalDateTime now) {
         deliveryPending = true;
+        deliveryAttempts++;
+        nextDeliveryAt = now.plusMinutes(2);
+    }
+
+    public boolean isDeliveryDue(LocalDateTime now) {
+        return deliveryPending && usedAt == null && !isLocked() && !isExpired(now)
+                && deliveryAttempts < 4 && nextDeliveryAt != null && !nextDeliveryAt.isAfter(now);
     }
 
     @Column(name = "code_hash", nullable = false, length = 64)
