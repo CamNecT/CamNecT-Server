@@ -9,6 +9,8 @@ import CamNecT.server.global.jwt.service.TokenSessionService;
 import CamNecT.server.global.jwt.util.JwtUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,9 +22,13 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.client.WebSocketClient;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.sockjs.client.SockJsClient;
+import org.springframework.web.socket.sockjs.client.WebSocketTransport;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -104,15 +110,18 @@ class ChatStompConnectionIntegrationTest {
         }
     }
 
-    @Test
-    void unauthorizedRoomSubscriptionReturnsStructuredErrorThenCloses() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unauthorizedRoomSubscriptionReturnsStructuredErrorThenCloses(boolean sockJs) throws Exception {
         Users user = createActiveUser();
         String sessionId = sessionId();
         String accessToken = jwtUtil.generateAccessToken(user.getUserId(), UserRole.USER, sessionId);
         String refreshToken = jwtUtil.generateRefreshToken(user.getUserId(), UserRole.USER, sessionId);
         tokenSessionService.create(user.getUserId(), accessToken, refreshToken);
 
-        Probe probe = open("Bearer " + accessToken, subscribeFrame(9_999_999L));
+        WebSocketClient client = new StandardWebSocketClient();
+        if (sockJs) client = new SockJsClient(List.of(new WebSocketTransport(client)));
+        Probe probe = open(client, "Bearer " + accessToken, subscribeFrame(9_999_999L));
         try {
             assertThat(probe.awaitFrame("CONNECTED")).startsWith("CONNECTED\n");
             ChatSocketErrorResponse error = parseError(probe.awaitFrame("ERROR"));
@@ -121,7 +130,10 @@ class ChatStompConnectionIntegrationTest {
             assertThat(error.code()).isEqualTo(48302);
             assertThat(error.operation()).isEqualTo("SUBSCRIBE");
             assertThat(error.roomId()).isEqualTo(9_999_999L);
-            assertThat(probe.awaitClose()).isEqualTo(CloseStatus.PROTOCOL_ERROR);
+            CloseStatus close = probe.awaitClose();
+            assertThat(close).isNotNull();
+            assertThat(close.getCode()).isEqualTo(CloseStatus.PROTOCOL_ERROR.getCode());
+            assertThat(close.getReason()).isNullOrEmpty();
         } finally {
             probe.close();
         }
@@ -144,10 +156,13 @@ class ChatStompConnectionIntegrationTest {
     }
 
     private Probe open(String authorization, String afterConnectedFrame) throws Exception {
+        return open(new StandardWebSocketClient(), authorization, afterConnectedFrame);
+    }
+
+    private Probe open(WebSocketClient client, String authorization, String afterConnectedFrame) throws Exception {
         BlockingQueue<String> frames = new LinkedBlockingQueue<>();
         BlockingQueue<CloseStatus> closes = new LinkedBlockingQueue<>();
         AtomicBoolean followUpSent = new AtomicBoolean();
-        StandardWebSocketClient client = new StandardWebSocketClient();
 
         WebSocketHandler handler = new WebSocketHandler() {
             @Override

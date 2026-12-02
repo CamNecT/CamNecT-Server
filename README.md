@@ -122,14 +122,10 @@ Swagger 설정이 포함되어 있으므로, 서버 실행 후 아래 경로로 
 
 ## 🚢 Deployment (EC2 + Docker)
 
-운영 서버에서는 아래 파일 조합으로 올리는 방식을 권장합니다.
-
-- `.env.prod`
-- `docker-compose.prod.yml`
-
-예시:
+새 버전은 main 배포 워크플로가 준비 검사 후 활성화합니다. 마지막으로 성공한 서버 이미지 digest, 워커 구성 및 메모리 한도를 그대로 사용해 다시 시작하려면 운영 배포 디렉터리에서 실행합니다.
 
 ```bash
-docker compose --env-file .env.prod -f docker-compose.prod.yml pull
-docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+sudo python3 .github/deploy/release.py --restart-current
 ```
+
+최초 적용 조건과 실패 복구 과정은 [EC2 릴리스 문서](.github/deploy/README.md)를 확인합니다.

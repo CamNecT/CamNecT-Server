@@ -29,7 +29,7 @@ class TokenSessionServiceTest {
                 120_000L,
                 60_000L
         );
-        tokenSessionService = new TokenSessionService(new InMemoryTokenSessionStore(Clock.systemUTC()), jwtUtil);
+        tokenSessionService = new TokenSessionService(new InMemoryTokenSessionStore(Clock.systemUTC()), jwtUtil, event -> {});
     }
 
     @Test

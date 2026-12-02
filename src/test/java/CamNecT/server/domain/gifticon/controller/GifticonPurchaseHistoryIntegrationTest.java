@@ -59,7 +59,7 @@ class GifticonPurchaseHistoryIntegrationTest {
         mvc.perform(post("/api/gifticons/purchases/confirm")
                         .header("Authorization", "Bearer " + token).contentType(APPLICATION_JSON).content(body))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.purchaseId").value(purchaseId));
-        product.updateFromVendor(new GifticonProduct.VendorSnapshot(null, null, null, 1200, null, null), LocalDateTime.now());
+        product.updateFromVendor(new GifticonProduct.VendorSnapshot(null, "새 브랜드", "새 상품", 1200, "new-image", null), LocalDateTime.now());
         product.deactivate(LocalDateTime.now());
         em.flush();
         em.clear();
@@ -67,6 +67,9 @@ class GifticonPurchaseHistoryIntegrationTest {
         var history = mvc.perform(get("/api/gifticons/purchases").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].purchaseId").value(purchaseId))
+                .andExpect(jsonPath("$.data.items[0].productName").value("쿠폰"))
+                .andExpect(jsonPath("$.data.items[0].brandName").value("브랜드"))
+                .andExpect(jsonPath("$.data.items[0].imageUrl").value("image"))
                 .andExpect(jsonPath("$.data.items[0].quantity").value(2))
                 .andExpect(jsonPath("$.data.items[0].unitPricePoints").value(900))
                 .andExpect(jsonPath("$.data.items[0].totalPricePoints").value(1800))
@@ -95,6 +98,7 @@ class GifticonPurchaseHistoryIntegrationTest {
         em.clear();
         mvc.perform(get("/api/gifticons/purchases").header("Authorization", "Bearer " + token(owner)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].productName").value("쿠폰"))
                 .andExpect(jsonPath("$.data.items[0].processingSuccess").value(false))
                 .andExpect(jsonPath("$.data.items[1].processingSuccess").value(true))
                 .andExpect(jsonPath("$.data.items[0].processedAt").value("2026-01-02T03:04:05"))

@@ -19,6 +19,9 @@ public interface TagRepository extends JpaRepository<Tag, Long> {
     """)
     List<TagDto> findSelectableForPost(@Param("ids") Collection<Long> ids);
 
+    @Query("select t from Tag t join t.category c where t.id in :ids and t.active = true and c.active = true")
+    List<Tag> findActiveWithActiveCategory(@Param("ids") Collection<Long> ids);
+
     @Query("""
         SELECT t
         FROM Tag t

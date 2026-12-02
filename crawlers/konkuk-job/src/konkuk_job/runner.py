@@ -13,6 +13,8 @@ from .publisher import PublishError
 
 RUN_MEDIA_BYTES = 64_000_000
 FILE_MEDIA_BYTES = 8_000_000
+# Article IDs are numeric. This optional cursor prefix means the head is still untried.
+UNATTEMPTED_HEAD = 'UNATTEMPTED_HEAD'
 
 
 def collect_listing(client, max_pages=20):
@@ -127,35 +129,41 @@ def run(client, store, max_articles=20, max_pages=20, seconds=480, publisher=Non
             articles, pages = collect_listing(client, max_pages)
         summary.update(discovered=len(articles), pages=pages)
         # Oldest or unseen first, so a capped recurring run eventually revisits every post.
-        failures = {article_id: store.get_failure(article_id) for article_id in articles}
+        states = store.read_priority_states(articles, publisher is not None)
+        failures = {article_id: state.get('failure') for article_id, state in states.items()}
         def priority(article_id):
-            meta = store.get(article_id)
-            receipt = store.get_publication(article_id) if publisher else None
+            failure = failures[article_id]
+            meta = states[article_id].get('metadata')
+            receipt = states[article_id].get('receipt')
             pending = publisher is not None and (not receipt or not meta or receipt.get('destination') != publisher.url
                                                 or receipt['sourceVersion'] != meta['version'])
-            # A poison record cannot consume every slot ahead of healthy/new records.
-            return (1 if failures[article_id] else 0, 0 if pending else 1,
+            # A fresh failure goes behind other repairs that are already overdue.
+            return (bool(failure), failure['nextRetryAt'] if failure else '', 0 if pending else 1,
                     meta['lastSeenAt'] if meta else '', -int(article_id))
-        eligible = [i for i in articles if not failures[i] or failures[i]['nextRetryAt'] <= now()]
+        due_by = now()
+        eligible = [i for i in articles if not failures[i] or failures[i]['nextRetryAt'] <= due_by]
         summary['deferred'] = len(articles) - len(eligible)
         previous = store.get_pending()
         eligible_set = set(eligible)
-        resume = [i for i in previous if i in eligible_set]
+        previous_ids = previous[1:] if previous[:1] == [UNATTEMPTED_HEAD] else previous
+        resume = [i for i in previous_ids if i in eligible_set]
         ids = resume + sorted(eligible_set.difference(resume), key=priority)
-        # Reserve one slot for an eligible retry so a busy board cannot starve repairs.
-        retries = [i for i in ids if failures[i]]
-        if retries and len(ids) > max_articles:
-            chosen = ids[:max_articles]
-            if chosen[-1] not in resume and not any(failures[i] for i in chosen):
-                chosen[-1] = retries[0]
-            ids = chosen
         batch = ids[:max_articles]
         pending = resume[max_articles:]
+        displaced = None
+        if len(ids) > max_articles and batch[-1] not in resume and not any(failures[i] for i in batch):
+            retry = next((i for i in ids[max_articles:] if failures[i]), None)
+            if retry is not None:
+                if max_articles == 1:
+                    displaced = batch[0]
+                    pending.append(displaced)
+                batch[-1] = retry
         try:
             for index, article_id in enumerate(batch):
                 try:
                     if time.monotonic() >= client.deadline:
                         raise RunBudgetReached('TIME_BUDGET')
+                    old = store.get(article_id)
                     html, raw = client.html(articles[article_id])
                     record = parse_detail(html, article_id, student=student)
                     if not student:
@@ -166,12 +174,12 @@ def run(client, store, max_articles=20, max_pages=20, seconds=480, publisher=Non
                     summary['articleErrors'].append({'articleId': article_id, 'error': str(exc)})
                     store.record_failure(article_id, 'source', exc)
                     continue
-                result = store.save(record, raw)
+                result, saved = store.save_snapshot(record, raw, old)
                 summary[result] += 1
                 summary['processed'] += 1
                 if publisher:
                     try:
-                        receipt = publisher.publish(record, store.get(article_id), store)
+                        receipt = publisher.publish(record, saved, store)
                     except PublishError as exc:
                         if exc.fatal:
                             raise
@@ -185,12 +193,17 @@ def run(client, store, max_articles=20, max_pages=20, seconds=480, publisher=Non
         except RunBudgetReached as exc:
             summary['stopReason'] = str(exc)
             pending = batch[index:] + pending
-        if previous != pending:
-            store.save_pending(previous, pending)
+            if index == 0 and previous[:1] == pending[:1]:
+                stalled = pending.pop(0)
+                error = f'Resumed article {stalled} exhausted a fresh run budget again'
+                store.record_failure(stalled, 'budget', error)
+                summary['articleErrors'].append({'articleId': stalled, 'error': error})
+        # Only a previously attempted head can exhaust its budget a second time.
+        cursor = [UNATTEMPTED_HEAD, *pending] if displaced is not None and pending[:1] == [displaced] else pending
+        if previous != cursor:
+            store.save_pending(previous, cursor)
         if pending:
             summary.update(nextArticleId=pending[0], pendingCount=len(pending))
-        if summary.get('stopReason') and index == 0 and previous[:1] == pending[:1]:
-            raise SourceError(f'Resumed article {pending[0]} exhausted a fresh run budget again')
         if summary['articleErrors'] or summary['publicationErrors']:
             raise SourceError('Some articles failed; healthy articles completed; see run report')
         summary['status'] = 'SUCCESS'

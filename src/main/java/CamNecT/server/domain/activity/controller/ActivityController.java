@@ -113,15 +113,15 @@ public class ActivityController {
         return ApiResponse.success(activityService.getActivityDetail(userId, activityId));
     }
 
-    @Operation(summary = "대외활동 조회수 증가", description = "로그인한 사용자가 상세 화면을 열 때 한 번 호출합니다.")
+    @Operation(summary = "대외활동 조회수 증가", description = "로그인한 사용자가 상세 화면을 열 때 호출합니다. 같은 활동과 계정은 마지막 집계부터 24시간이 지난 후 다시 집계합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "조회수 집계 완료", content = @Content),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "46402 활동을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     @PostMapping("/{activityId}/views")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void recordView(@PathVariable Long activityId) {
-        activityService.recordView(activityId);
+    public void recordView(@UserId Long userId, @PathVariable Long activityId) {
+        activityService.recordView(userId, activityId);
     }
 
     @Operation(summary = "대외활동 삭제", description = "특정 대외활동을 삭제합니다.")

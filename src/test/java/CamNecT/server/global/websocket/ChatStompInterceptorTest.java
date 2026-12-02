@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ChatStompInterceptorTest {
@@ -77,6 +78,23 @@ class ChatStompInterceptorTest {
         assertDoesNotThrow(() -> interceptor.preSend(send("/pub/chat/message"), channel));
 
         verify(accountAccessGuard).requireActive(1L);
+    }
+
+    @Test
+    void protocolCloseDropsLaterCommandsAndStillDispatchesDisconnectForCleanup() {
+        var attributes = sessionAttributes();
+        attributes.put(ChatWebSocketSession.PROTOCOL_CLOSING, true);
+        for (StompCommand command : new StompCommand[]{StompCommand.SEND, StompCommand.SUBSCRIBE, StompCommand.DISCONNECT}) {
+            var accessor = StompHeaderAccessor.create(command);
+            accessor.setSessionAttributes(attributes);
+            var message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+            if (command == StompCommand.DISCONNECT) {
+                assertThat(interceptor.preSend(message, channel)).isSameAs(message);
+            } else {
+                assertThat(interceptor.preSend(message, channel)).isNull();
+            }
+        }
+        verifyNoInteractions(accountAccessGuard, tokenSessionService, chatRoomRepository);
     }
 
     @Test

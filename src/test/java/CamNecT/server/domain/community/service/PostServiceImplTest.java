@@ -23,9 +23,10 @@ import CamNecT.server.domain.community.repository.Posts.*;
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
-import CamNecT.server.domain.users.repository.UserFollowRepository;
+import CamNecT.server.global.notification.service.FollowerPostDeliveryService;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.global.common.auth.AccountAccessGuard;
+import CamNecT.server.global.common.view.ViewCountWindow;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.common.response.errorcode.bydomains.CommunityErrorCode;
@@ -61,6 +62,7 @@ class PostServiceImplTest {
     @Mock BoardsRepository boardsRepository;
     @Mock PostsRepository postsRepository;
     @Mock PostStatsRepository postStatsRepository;
+    @Mock ViewCountWindow viewCountWindow;
     @Mock PostTagsRepository postTagsRepository;
     @Mock PostLikesRepository postLikesRepository;
     @Mock AcceptedCommentsRepository acceptedCommentsRepository;
@@ -71,7 +73,7 @@ class PostServiceImplTest {
     @Mock PostAttachmentsRepository postAttachmentsRepository;
     @Mock TagRepository tagRepository;
     @Mock UserRepository userRepository;
-    @Mock UserFollowRepository followRepository;
+    @Mock FollowerPostDeliveryService followerDelivery;
     @Mock UploadTicketRepository uploadTicketRepository;
     @Mock PostAttachmentsService postAttachmentsService;
     @Mock CommunityPostAccessPolicy postAccessPolicy;
@@ -141,12 +143,11 @@ class PostServiceImplTest {
         when(accountAccessGuard.requireAccessibleForUpdate(1L)).thenReturn(author);
         when(boardsRepository.findByCode(BoardCode.INFO)).thenReturn(Optional.of(board));
         when(postsRepository.save(any(Posts.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(followRepository.findFollowerIdsByFollowingId(1L)).thenReturn(List.of());
 
         service.create(1L, request);
 
         verify(postsRepository).save(argThat(post -> !post.isAnonymous()));
-        verify(followRepository).findFollowerIdsByFollowingId(1L);
+        verify(followerDelivery).enqueue(null, 1L, "작성자님이 새 글을 게시했습니다.");
         verifyNoInteractions(eventPublisher);
     }
 
@@ -208,7 +209,7 @@ class PostServiceImplTest {
         PostStats stats = PostStats.init(post);
 
         when(postsRepository.findByIdForRead(10L)).thenReturn(Optional.of(post));
-        when(postStatsRepository.insertViewer(eq(10L), anyLong(), any())).thenReturn(1);
+        when(viewCountWindow.claim(ViewCountWindow.Target.POST, 10L, 2L)).thenReturn(true);
         when(postStatsRepository.findByPostIdForUpdate(10L)).thenReturn(Optional.of(stats));
         when(postTagsRepository.findByPost_Id(10L)).thenReturn(List.of());
         when(acceptedCommentsRepository.findByPost_Id(10L)).thenReturn(Optional.empty());
@@ -244,7 +245,7 @@ class PostServiceImplTest {
         AcceptedComments accepted = AcceptedComments.of(post, acceptedComment, 1L);
 
         when(postsRepository.findByIdForRead(10L)).thenReturn(Optional.of(post));
-        when(postStatsRepository.insertViewer(eq(10L), anyLong(), any())).thenReturn(1);
+        when(viewCountWindow.claim(ViewCountWindow.Target.POST, 10L, 99L)).thenReturn(true);
         when(postStatsRepository.findByPostIdForUpdate(10L)).thenReturn(Optional.of(stats));
         when(postTagsRepository.findByPost_Id(10L)).thenReturn(List.of());
         when(acceptedCommentsRepository.findByPost_Id(10L)).thenReturn(Optional.of(accepted));
@@ -350,6 +351,22 @@ class PostServiceImplTest {
         assertThat(result.accessStatus()).isEqualTo(ContentAccessStatus.GRANTED);
         assertThat(result.remainingPoints()).isEqualTo(250);
         assertThat(result.isAlreadyOwned()).isTrue();
+        verify(pointService, never()).spendPoint(anyLong(), anyInt(), any());
+        verify(postAccessRepository, never()).save(any());
+    }
+
+    @Test
+    void administratorAlreadyHasAccessWhenPurchasingAnAcceptedQuestion() {
+        Users viewer = Users.builder().userId(2L).role(UserRole.ADMIN).status(UserStatus.ACTIVE).build();
+        Posts post = post(1L, BoardCode.QUESTION, false, PostStatus.PUBLISHED);
+        when(accountAccessGuard.requireAccessibleForUpdate(2L)).thenReturn(viewer);
+        when(postsRepository.findByIdForRead(10L)).thenReturn(Optional.of(post));
+        when(pointService.getBalance(2L)).thenReturn(250);
+
+        PurchasePostAccessResponse result = service.purchasePostAccess(2L, 10L);
+
+        assertThat(result.accessStatus()).isEqualTo(ContentAccessStatus.GRANTED);
+        assertThat(result.remainingPoints()).isEqualTo(250);
         verify(pointService, never()).spendPoint(anyLong(), anyInt(), any());
         verify(postAccessRepository, never()).save(any());
     }

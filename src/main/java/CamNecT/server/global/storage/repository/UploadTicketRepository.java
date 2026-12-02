@@ -18,6 +18,10 @@ import java.util.Optional;
 @Repository
 public interface UploadTicketRepository extends JpaRepository<UploadTicket, Long> {
     Optional<UploadTicket> findByStorageKey(String storageKey);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from UploadTicket t where t.id = :id")
+    Optional<UploadTicket> findByIdForUpdate(@Param("id") Long id);
     List<UploadTicket> findAllByStorageKeyIn(Collection<String> storageKeys);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

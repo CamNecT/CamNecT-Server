@@ -75,6 +75,15 @@ class AdminDocumentVerificationLockingTest {
     }
 
     @Test
+    void withdrawnOwnersDocumentIsUnavailableForDownload() {
+        var submission = DocumentVerificationSubmission.builder()
+                .id(10L).userId(1L).storageKey("verification/file").build();
+        when(submissionRepository.findById(10L)).thenReturn(Optional.of(submission));
+        when(userRepository.findStatusByUserId(1L)).thenReturn(Optional.of(UserStatus.WITHDRAWN));
+        assertThrows(CustomException.class, () -> service.downloadUrl(10L));
+    }
+
+    @Test
     void approvalRechecksUserStateUnderLock() {
         DocumentVerificationSubmission submission = DocumentVerificationSubmission.builder()
                 .id(10L)

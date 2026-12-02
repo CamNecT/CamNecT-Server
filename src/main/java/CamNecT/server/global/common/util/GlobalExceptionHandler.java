@@ -17,6 +17,8 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.util.DisconnectedClientHelper;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -155,6 +157,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<ErrorResponse> handleNotFound(Exception e) {
         return response(ErrorCode.NOT_FOUND);
+    }
+
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public ResponseEntity<ErrorResponse> handleUnusableResponse(AsyncRequestNotUsableException e, HttpServletRequest req) {
+        // The wrapper also covers non-network write failures. Classify the underlying transport error.
+        if (e.getCause() != null && DisconnectedClientHelper.isClientDisconnectedException(e.getCause())) {
+            log.debug("[ClientDisconnected] {} response stream closed", req.getMethod());
+            return null;
+        }
+        return handleUnexpected(e, req);
     }
 
     @ExceptionHandler(Exception.class)

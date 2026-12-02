@@ -165,7 +165,7 @@ spring:
 
   flyway:
     enabled: true
-    baseline-on-migrate: true
+    baseline-on-migrate: false
     baseline-version: "0"
     baseline-description: pre-flyway-schema
     validate-on-migrate: true
@@ -195,6 +195,12 @@ spring:
           timeout: 5000
           writetimeout: 5000
 
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: []
 
 server:
   port: 8080

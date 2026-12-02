@@ -56,6 +56,7 @@ public class TagGraphBatchService {
 
 
         // 3) relation cleanup (이번 배치에서 갱신되지 않은 오래된 것 삭제)
+        batchRepository.cleanupStats(cutoff);
         int c1 = batchRepository.cleanupProfileRelations(cutoff);
         int c2 = batchRepository.cleanupPostCommunityRelations(cutoff);
         int c3 = batchRepository.cleanupPostActivityRelations(cutoff);
