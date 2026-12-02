@@ -3,11 +3,9 @@ package CamNecT.server.domain.gifticon.service;
 import CamNecT.server.domain.gifticon.model.GifticonProduct;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.ErrorCode;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.*;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -17,20 +15,21 @@ import java.util.List;
 @Component
 public class GifticonVendorClientImpl implements GifticonVendorClient {
 
-    private final RestTemplate restTemplate;
+    private final java.net.http.HttpClient http;
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
+    private final Duration responseTimeout;
+    private final SendBAuthEncoder authEncoder = new SendBAuthEncoder();
 
-    public GifticonVendorClientImpl(
+    public GifticonVendorClientImpl(com.fasterxml.jackson.databind.ObjectMapper json,
             @Value("${app.gifticon.vendor.connect-timeout-ms:3000}") int connectTimeoutMs,
             @Value("${app.gifticon.vendor.read-timeout-ms:10000}") int readTimeoutMs) {
         if (connectTimeoutMs < 1 || readTimeoutMs < 1) {
             throw new IllegalArgumentException("Gifticon vendor timeouts must be positive");
         }
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(connectTimeoutMs);
-        factory.setReadTimeout(readTimeoutMs);
-        restTemplate = new RestTemplate(factory);
+        this.json = json;
+        this.http = java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofMillis(connectTimeoutMs)).build();
+        this.responseTimeout = Duration.ofMillis(readTimeoutMs);
     }
-    private final SendBAuthEncoder authEncoder = new SendBAuthEncoder();
 
     @Value("${app.gifticon.vendor.base-url:}")
     private String baseUrl;
@@ -72,20 +71,25 @@ public class GifticonVendorClientImpl implements GifticonVendorClient {
             throw new CustomException(ErrorCode.INTERNAL_ERROR, e);
         }
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("Authorization", authorization);
-
-        ProductListRequest req = new ProductListRequest(mid);
-
-        ResponseEntity<ProductListResponse> resp = restTemplate.exchange(
-                url,
-                HttpMethod.POST,
-                new HttpEntity<>(req, headers),
-                ProductListResponse.class
-        );
-
-        return visibleProducts(resp.getBody());
+        try {
+            var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+                    .timeout(responseTimeout).header("Content-Type", "application/json").header("Authorization", authorization)
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(new ProductListRequest(mid))))
+                    .build();
+            var pending = http.sendAsync(request, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            try {
+                var response = pending.get(responseTimeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (response.statusCode() != 200) throw new CustomException(ErrorCode.INTERNAL_ERROR);
+                return visibleProducts(json.readValue(response.body(), ProductListResponse.class));
+            } finally {
+                pending.cancel(true);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CustomException(ErrorCode.INTERNAL_ERROR, e);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException | java.io.IOException e) {
+            throw new CustomException(ErrorCode.INTERNAL_ERROR, e);
+        }
     }
 
     static List<GifticonProduct.VendorSnapshot> visibleProducts(ProductListResponse body) {

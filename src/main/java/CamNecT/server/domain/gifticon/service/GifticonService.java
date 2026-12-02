@@ -103,7 +103,9 @@ public class GifticonService {
             throw new CustomException(ErrorCode.INTERNAL_ERROR, e);
         }
 
-        transaction.executeWithoutResult(status -> updateCatalog(vendorProducts, syncedAt));
+        var catalogTransaction = new TransactionTemplate(transaction.getTransactionManager());
+        catalogTransaction.setTimeout(30);
+        catalogTransaction.executeWithoutResult(status -> updateCatalog(vendorProducts, syncedAt));
     }
 
     private void updateCatalog(List<GifticonProduct.VendorSnapshot> vendorProducts, LocalDateTime syncedAt) {

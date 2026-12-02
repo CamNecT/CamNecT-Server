@@ -28,6 +28,36 @@ class GifticonVendorCatalogTest {
         return response;
     }
 
+    @Test void aSlowStreamingResponseStopsWithinTheWholeRequestDeadline() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/product/v1/productList", exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(200, 0);
+                for (int i = 0; i < 50; i++) {
+                    exchange.getResponseBody().write(' ');
+                    exchange.getResponseBody().flush();
+                    try {
+                        Thread.sleep(50);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+        });
+        server.start();
+        try {
+            var client = new GifticonVendorClientImpl(new com.fasterxml.jackson.databind.ObjectMapper(), 1000, 250);
+            var fields = java.util.Map.of("baseUrl", "http://127.0.0.1:" + server.getAddress().getPort(),
+                    "mid", "merchant", "cipher", "AES/ECB/PKCS5Padding", "secretKey", "local-test-key");
+            fields.forEach((name, value) -> org.springframework.test.util.ReflectionTestUtils.setField(client, name, value));
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),
+                    () -> assertThatThrownBy(client::fetchProducts).isInstanceOf(CustomException.class));
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test void authoritativeHiddenRowsCanDeactivateAllProducts() {
         assertThat(GifticonVendorClientImpl.visibleProducts(response("N", "n"))).isEmpty();
         assertThat(GifticonVendorClientImpl.visibleProducts(response("N", "Y"))).hasSize(1);
