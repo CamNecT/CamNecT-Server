@@ -97,14 +97,14 @@ class PublisherTests(unittest.TestCase):
 
     def response(self, status='CREATED'):
         response = Mock()
-        response.read.return_value = json.dumps({'status': 200, 'data': {'status': status, 'activityId': 42, 'revision': 1001}}).encode()
+        response.read.return_value = json.dumps({'status': 200, 'data': {'status': status, 'activityId': 42, 'revision': 1002}}).encode()
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         return response
 
     def test_unknown_dates_publish_with_source_and_no_invented_deadline(self):
         payload = make_payload(self.record, 1, self.store)
-        self.assertEqual(1001, payload['revision'])
+        self.assertEqual(1002, payload['revision'])
         self.assertIn('신청기간은 원문에서 확인', payload['content'])
         self.assertIn(self.record['sourceUrl'], payload['content'])
         self.assertIsNone(payload['applyEndDate'])

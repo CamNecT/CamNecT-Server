@@ -263,8 +263,11 @@ class TransportAndPaginationTests(unittest.TestCase):
             ('<html>Smart X Filter 요청하신 페이지에 개인정보가 포함 되어 있습니다.</html>'.encode(), 'text/html'),
             (b'%PDF-body', 'application/pdf')]
         collect_media(record, client, store, {'bytes': 0})
+        record['bodyText'] += ' ' + bad + ' ' + BASE + '/unchecked'
+        record['attachments'].append({'url': BASE + '/unchecked', 'name': '추가 첨부'})
         payload = make_payload(record, 1, store)
         self.assertNotIn(bad, payload['content'])
+        self.assertNotIn('/unchecked', payload['content'])
         self.assertIn(good, payload['content'])
         self.assertIn('설명', payload['content'])
         self.assertEqual(['SOURCE_FILTERED', 'DOWNLOADED'], [m['status'] for m in record['media']])

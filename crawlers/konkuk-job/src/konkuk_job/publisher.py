@@ -13,7 +13,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .http import RunBudgetReached
 
 PATH = '/api/internal/activity-imports/konkuk-job/tagged'
-MAPPING_VERSION = 1
+MAPPING_VERSION = 2
 
 
 class PublishError(RuntimeError):
@@ -32,12 +32,18 @@ def make_payload(record, revision, store):
     links = list(dict.fromkeys([record['sourceUrl']] + record['externalLinks'] + record['images'] +
                                [a['url'] for a in record['attachments']]))
     student = record.get('source') == 'KONKUK_STUDENT_238'
+    downloaded = {m.get('url') for m in record['media'] if m['status'] == 'DOWNLOADED'}
+    withheld = {a['url'] for a in record['attachments'] if a['url'] not in downloaded}
+    withheld.update(m['url'] for m in record['media'] if m['status'] == 'SOURCE_FILTERED')
+    links = [link for link in links if link not in withheld]
     if student:
         links = [record['sourceUrl']]
     suffix = ('출처: 건국대학교 학생공지\n' if student else '\n\n원문 및 관련 자료\n') + '\n'.join(links)
     notice = '' if candidate.get('endDate') else '신청기간은 원문에서 확인해 주세요.\n\n'
     # MySQL TEXT is a byte limit; preserve links and disclose any truncated body.
     text = notice + ('' if student else record['bodyText'])
+    for url in sorted(withheld, key=len, reverse=True):
+        text = text.replace(url, '')
     marker = '\n(전체 내용은 원문 참고)'
     if len(suffix.encode('utf-16-le')) > 38000 or len(suffix.encode()) > 57000:
         raise PublishError('Source links exceed activity content capacity')
