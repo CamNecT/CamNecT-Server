@@ -24,6 +24,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -57,15 +58,15 @@ class GifticonExportServiceTest {
     @Test
     void preparesAtMostFiveHundredLockedRowsWithStableUuidPath() throws Exception {
         List<GifticonPurchase> purchases = List.of(firstPurchase, secondPurchase);
-        when(purchaseRepository.findNextUnbatchedForExport(any(Pageable.class)))
+        when(purchaseRepository.findNextUnbatchedForExport(eq(501L), any(Pageable.class)))
                 .thenReturn(purchases);
         when(batchRepository.save(any(GifticonExportBatch.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        GifticonExportBatch batch = service.exportRequestedPurchasesToXlsx();
+        GifticonExportBatch batch = service.exportRequestedPurchasesToXlsx(501L);
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(purchaseRepository).findNextUnbatchedForExport(pageable.capture());
+        verify(purchaseRepository).findNextUnbatchedForExport(eq(501L), pageable.capture());
         assertThat(pageable.getValue().getPageNumber()).isZero();
         assertThat(pageable.getValue().getPageSize()).isEqualTo(500);
 

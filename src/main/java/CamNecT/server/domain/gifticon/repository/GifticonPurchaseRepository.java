@@ -26,14 +26,17 @@ public interface GifticonPurchaseRepository extends JpaRepository<GifticonPurcha
 
     Optional<GifticonPurchase> findByUser_UserIdAndClientRequestId(Long userId, String clientRequestId);
 
+    @Query("select max(p.id) from GifticonPurchase p where p.exportBatch is null")
+    Long findLastUnbatchedId();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select p
             from GifticonPurchase p
-            where p.exportBatch is null
+            where p.exportBatch is null and p.id <= :throughId
             order by p.requestedAt asc, p.id asc
             """)
-    List<GifticonPurchase> findNextUnbatchedForExport(Pageable pageable);
+    List<GifticonPurchase> findNextUnbatchedForExport(@Param("throughId") long throughId, Pageable pageable);
 
     @Query("""
             select p

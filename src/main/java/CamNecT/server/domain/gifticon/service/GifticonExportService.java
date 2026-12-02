@@ -30,10 +30,15 @@ public class GifticonExportService {
     @Value("${app.gifticon.export-dir:/tmp/gifticon-exports}")
     private String exportDir;
 
+    @Transactional(readOnly = true)
+    public Long findLastUnbatchedId() {
+        return purchaseRepository.findLastUnbatchedId();
+    }
+
     @Transactional
-    public GifticonExportBatch exportRequestedPurchasesToXlsx() {
+    public GifticonExportBatch exportRequestedPurchasesToXlsx(long throughId) {
         List<GifticonPurchase> targets = purchaseRepository.findNextUnbatchedForExport(
-                PageRequest.of(0, MAX_BATCH_SIZE)
+                throughId, PageRequest.of(0, MAX_BATCH_SIZE)
         );
         if (targets.isEmpty()) return null;
 

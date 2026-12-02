@@ -22,19 +22,24 @@ class GifticonPurchaseExportSchedulerTest {
     @Mock GifticonExportDeliveryService deliveryService;
 
     @Test
-    void dailyExportDeliversNewBatch() {
+    void dailyExportDrainsAllChunksThroughInitialHighWaterMark() {
         GifticonExportBatch newBatch = GifticonExportBatch.builder()
                 .id(30L)
                 .fileName("batch-30.xlsx")
                 .itemCount(1)
                 .build();
-        when(exportService.exportRequestedPurchasesToXlsx()).thenReturn(newBatch);
+        var next = GifticonExportBatch.builder().id(31L).itemCount(1).build();
+        when(exportService.findLastUnbatchedId()).thenReturn(501L);
+        when(exportService.exportRequestedPurchasesToXlsx(501L)).thenReturn(newBatch, next, null);
 
         new GifticonPurchaseExportScheduler(exportService, deliveryService).exportPurchases();
 
         InOrder order = inOrder(deliveryService, exportService);
-        order.verify(exportService).exportRequestedPurchasesToXlsx();
+        order.verify(exportService).exportRequestedPurchasesToXlsx(501L);
         order.verify(deliveryService).deliverBatch(30L);
+        order.verify(exportService).exportRequestedPurchasesToXlsx(501L);
+        order.verify(deliveryService).deliverBatch(31L);
+        order.verify(exportService).exportRequestedPurchasesToXlsx(501L);
     }
 
     @Test

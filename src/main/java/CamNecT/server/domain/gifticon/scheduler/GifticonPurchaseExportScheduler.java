@@ -19,13 +19,13 @@ public class GifticonPurchaseExportScheduler {
     @Scheduled(cron = "${app.gifticon.export-cron:0 10 3 * * *}")
     public void exportPurchases() {
         try {
-            GifticonExportBatch batch = exportService.exportRequestedPurchasesToXlsx();
-            if (batch != null) {
+            Long throughId = exportService.findLastUnbatchedId();
+            if (throughId == null) return;
+            GifticonExportBatch batch;
+            while ((batch = exportService.exportRequestedPurchasesToXlsx(throughId)) != null) {
                 log.info("[GifticonPurchaseExportScheduler] exported: {} ({})",
                         batch.getFileName(), batch.getItemCount());
                 deliverSafely(batch.getId());
-            } else {
-                log.info("[GifticonPurchaseExportScheduler] no requested purchases");
             }
         } catch (Exception e) {
             log.error("[GifticonPurchaseExportScheduler] export failed", e);
