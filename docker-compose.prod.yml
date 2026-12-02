@@ -2,6 +2,8 @@ services:
   app:
     image: ${CAMNECT_SERVER_IMAGE:-${DOCKER_USERNAME}/camnect-server:latest}
     container_name: camnect-server
+    deploy:
+      replicas: 1
     user: "10001:10001"
     mem_limit: ${CAMNECT_APP_MEMORY_BYTES:?Set the verified application memory limit in bytes}
     cap_drop: [ALL]
