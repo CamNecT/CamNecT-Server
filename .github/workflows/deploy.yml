@@ -39,6 +39,7 @@ jobs:
           python3 -m unittest discover -s tag-suggestions
 
   build:
+    if: ${{ github.ref == 'refs/heads/main' || inputs.preview }}
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.image.outputs.digest }}
@@ -70,7 +71,7 @@ jobs:
 
   release:
     needs: [test, build]
-    if: ${{ !inputs.preview }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.preview }}
     runs-on: ubuntu-latest
     env:
       IMAGE: ${{ secrets.DOCKER_USERNAME }}/camnect-server
@@ -84,7 +85,7 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
       - name: Publish tested image
-        run: docker buildx imagetools create --tag "$IMAGE:sha-$GITHUB_SHA" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+        run: docker buildx imagetools create --tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE@$DIGEST"
       - name: Upload production Compose and deployment check to EC2
         if: github.event_name != 'workflow_dispatch' || inputs.deploy
         uses: appleboy/scp-action@v0.1.7
@@ -154,3 +155,6 @@ jobs:
               sleep 2
             done
             sudo docker image prune -f
+      - name: Mark deployed image as latest
+        if: github.event_name != 'workflow_dispatch' || inputs.deploy
+        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
