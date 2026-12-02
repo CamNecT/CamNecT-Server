@@ -61,10 +61,9 @@ public class PortfolioThumbnailUrls {
         String root = s3.prefix() == null ? "" : s3.prefix().replaceAll("^/+|/+$", "");
         if (folder.equals(relative) || folder.equals("/" + relative)) return key;
         // Older CDN paths can carry a leading slash in front of the configured bucket prefix.
-        String prefixed = key.startsWith("/") ? key.substring(1) : key;
-        String prefixedFolder = prefixed.substring(0, prefixed.lastIndexOf('/'));
+        String prefixedFolder = folder.startsWith("/") ? folder.substring(1) : folder;
         if (prefixedFolder.equals("camnect/" + relative) || prefixedFolder.equals(root + "/" + relative)) {
-            return prefixed;
+            return key.startsWith("/") ? key.substring(1) : key;
         }
         return null;
     }

@@ -31,7 +31,7 @@ class PortfolioThumbnailUrlsTest {
                 String query = URLDecoder.decode(url.getRawQuery(), StandardCharsets.UTF_8);
                 assertThat(query).contains("X-Amz-Signature=", "X-Amz-Expires=300", "response-cache-control=private, no-store");
             }
-            for (var stored : List.of(DEFAULT, "", "기본이미지", "https://unknown.example/" + KEY,
+            for (var stored : List.of(DEFAULT, "", "기본이미지", "/root.jpg", "https://unknown.example/" + KEY,
                     KEY.replace("user-1/", "user-2/"), KEY.replace("portfolio-11/", "portfolio-12/"),
                     KEY.replace("/thumbnail/", "/assets/"), KEY.replace("image.jpg", "../other/image.jpg"),
                     KEY.replace("/portfolio/user-", "/temp/portfolio/user-"), KEY.replace("image.jpg", "page.html"),
