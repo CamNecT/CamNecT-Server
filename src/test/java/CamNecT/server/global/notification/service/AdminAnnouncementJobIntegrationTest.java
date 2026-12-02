@@ -32,7 +32,7 @@ class AdminAnnouncementJobIntegrationTest {
     @Autowired UserRepository users;
     @Autowired PlatformTransactionManager manager;
 
-    @Test void retriesAfterFirstFiveHundredCommitWithoutRepeatingOrExpandingTheAudience() {
+    @Test void retriesAfterFirstFiveHundredCommitWithoutRepeatingOrExpandingTheAudience() throws Exception {
         var db = jdbc.getJdbcTemplate();
         db.update("""
                 INSERT INTO users (user_id, username, password_hash, name, role, status, created_at, updated_at)
@@ -68,5 +68,18 @@ class AdminAnnouncementJobIntegrationTest {
         assertThat(jobs.send(7001L, "second", chosen)).isEqualTo(2);
         var reordered = new AdminAnnouncementRequest("selected", "", AdminAnnouncementRequest.TargetType.USERS, List.of(7501L, 7502L));
         assertThat(jobs.send(7001L, "second", reordered)).isEqualTo(2);
+        try (var concurrent = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<Long> retry = () -> {
+                start.await();
+                return jobs.send(7001L, "concurrent", chosen);
+            };
+            var first = concurrent.submit(retry);
+            var second = concurrent.submit(retry);
+            start.countDown();
+            assertThat(first.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(2);
+            assertThat(second.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(2);
+        }
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM notifications WHERE message = 'selected'", Long.class)).isEqualTo(4);
     }
 }
