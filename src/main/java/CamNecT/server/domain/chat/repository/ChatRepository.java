@@ -1,5 +1,6 @@
 package CamNecT.server.domain.chat.repository;
 
+import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.model.Chat;
 import CamNecT.server.domain.chat.model.ChatRoom;
 import org.springframework.data.domain.Pageable;
@@ -21,6 +22,26 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
             "WHERE c.room.id = :roomId " +
             "ORDER BY c.id DESC")
     List<Chat> findTop1000ByRoomId(@Param("roomId") Long roomId, Pageable pageable);
+
+    @Query("""
+            select c from Chat c join fetch c.sender join fetch c.receiver
+            where c.room.id = :roomId and (:beforeId is null or c.id < :beforeId) order by c.id desc
+            """)
+    List<Chat> findBefore(@Param("roomId") Long roomId, @Param("beforeId") Long beforeId, Pageable pageable);
+
+    @Query("""
+            select c from Chat c join fetch c.sender join fetch c.receiver
+            where c.room.id = :roomId and c.id >= :fromId order by c.id
+            """)
+    List<Chat> findFrom(@Param("roomId") Long roomId, @Param("fromId") Long fromId, Pageable pageable);
+
+    @Query("select max(c.id) from Chat c where c.room.id = :roomId and c.receiver.userId = :readerId " +
+            "and c.isRead = false and c.id <= :lastId")
+    Optional<Long> lastUnreadThrough(@Param("roomId") Long roomId, @Param("readerId") Long readerId, @Param("lastId") long lastId);
+
+    Optional<Chat> findFirstByRoom_IdOrderByIdDesc(Long roomId);
+
+    boolean existsByRoom_IdAndId(Long roomId, Long id);
 
     interface UnreadBoundary {
         long getFirstId();
@@ -83,6 +104,16 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
                 or (c.room.receiver.userId = :userId and c.room.receiverExited = false))
             """)
     long countVisibleUnreadByUserId(@Param("userId") Long userId);
+
+    @Query("""
+            select count(c) from Chat c join c.room r join r.request req
+            where c.receiver.userId = :userId and c.isRead = false
+              and ((r.requester.userId = :userId and r.requesterExited = false)
+                or (r.receiver.userId = :userId and r.receiverExited = false))
+              and (:type is null or req.type = :type)
+            """)
+    long countVisibleUnreadByType(@Param("userId") Long userId,
+                                  @Param("type") ChatRequest.RequestType type);
 
     interface RecipientUnread {
         Long getUserId();

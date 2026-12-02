@@ -42,7 +42,7 @@ class WebSocketEventListenerTest {
         StompHeaderAccessor accessor = StompHeaderAccessor.wrap(message);
 
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        org.mockito.Mockito.doThrow(failure).when(chatService).markAllAsRead(99L, user);
+        org.mockito.Mockito.doThrow(failure).when(chatService).firstUnreadForSubscription(99L, user);
         when(errorMapper.map(org.mockito.ArgumentMatchers.eq(failure),
                 org.mockito.ArgumentMatchers.any(StompHeaderAccessor.class),
                 org.mockito.ArgumentMatchers.isNull())).thenReturn(response);
@@ -59,11 +59,11 @@ class WebSocketEventListenerTest {
         Message<byte[]> message = subscribeMessage();
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
 
-        when(chatService.markAllAsRead(99L, user)).thenReturn(7L);
+        when(chatService.firstUnreadForSubscription(99L, user)).thenReturn(7L);
         listener.handleSessionSubscribeEvent(new SessionSubscribeEvent(this, message));
 
         var order = inOrder(chatService, presenceService);
-        order.verify(chatService).markAllAsRead(99L, user);
+        order.verify(chatService).firstUnreadForSubscription(99L, user);
         order.verify(presenceService).enter(99L, 1L, "session-a", "subscription-a", "login", 7L);
         verifyNoInteractions(errorPublisher);
     }
