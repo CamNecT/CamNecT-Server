@@ -70,7 +70,7 @@ public class AuthRequestLimitAdvice extends RequestBodyAdviceAdapter {
             };
             allowed = store.reserve(List.of(bucket("mail", "caller", caller, sharedProxy ? limits.mailPerSharedProxy() : limits.mailPerCaller()),
                     bucket("mail", "recipient", recipient, limits.mailPerRecipient()),
-                    new AuthLimitStore.Bucket(prefix + "{mail}:total", limits.mailTotal())), 600);
+                    AuthMailRetryBudget.total(prefix, limits.mailTotal())), 600);
         }
         if (!allowed) throw new CustomException(ErrorCode.TOO_MANY_REQUESTS);
         return body;

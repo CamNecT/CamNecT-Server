@@ -65,6 +65,7 @@ class EmailVerificationServiceIssuanceTest {
     @Mock PasswordService passwordService;
     @Mock JwtUtil jwtUtil;
     @Mock ApplicationEventPublisher applicationEventPublisher;
+    @Mock CamNecT.server.domain.auth.limit.AuthMailRetryBudget retryBudget;
     @Mock TransactionTemplate transactionTemplate;
 
     private EmailVerificationService service;
@@ -80,7 +81,7 @@ class EmailVerificationServiceIssuanceTest {
                 jwtUtil,
                 applicationEventPublisher,
                 transactionTemplate,
-                CLOCK, EmailTokenFixtures.VERIFIER
+                CLOCK, EmailTokenFixtures.VERIFIER, retryBudget
         );
         ReflectionTestUtils.setField(service, "expirationMinutes", 30L);
         ReflectionTestUtils.setField(service, "resendCooldownSeconds", 60L);
@@ -259,6 +260,7 @@ class EmailVerificationServiceIssuanceTest {
         token.claimDelivery(now.minusMinutes(3));
         when(tokenRepository.findDueDeliveries(any(), any())).thenReturn(java.util.List.of(72L));
         when(tokenRepository.lockDelivery(72L)).thenReturn(Optional.of(token));
+        when(retryBudget.reserve()).thenReturn(true);
         service.retryPendingDeliveries();
         var event = ArgumentCaptor.forClass(EmailVerificationCodeIssuedEvent.class);
         verify(applicationEventPublisher).publishEvent(event.capture());

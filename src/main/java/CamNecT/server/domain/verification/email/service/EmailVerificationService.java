@@ -1,6 +1,7 @@
 package CamNecT.server.domain.verification.email.service;
 
 import CamNecT.server.domain.auth.dto.password.ResetPasswordRequest;
+import CamNecT.server.domain.auth.limit.AuthMailRetryBudget;
 import CamNecT.server.domain.auth.dto.password.VerifyPasswordResetEmailRequest;
 import CamNecT.server.domain.auth.dto.password.VerifyPasswordResetEmailResponse;
 import CamNecT.server.domain.auth.dto.signup.VerifySignupEmailRequest;
@@ -57,6 +58,7 @@ public class EmailVerificationService {
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private final EmailCodeVerifier verifier;
+    private final AuthMailRetryBudget retryBudget;
 
     @Value("${app.auth.email-verification.expiration-minutes:30}")
     private long expirationMinutes;
@@ -228,6 +230,7 @@ public class EmailVerificationService {
     public void retryPendingDeliveries() {
         var due = tokenRepository.findDueDeliveries(LocalDateTime.now(clock), PageRequest.of(0, 10));
         for (Long id : due) {
+            if (!retryBudget.reserve()) break;
             var issued = transactionTemplate.execute(status -> retryIfDue(id));
             if (issued == null) continue;
             try {

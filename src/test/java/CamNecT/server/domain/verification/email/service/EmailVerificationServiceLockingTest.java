@@ -75,7 +75,7 @@ class EmailVerificationServiceLockingTest {
                 jwtUtil,
                 applicationEventPublisher,
                 transactionTemplate,
-                CLOCK, EmailTokenFixtures.VERIFIER
+                CLOCK, EmailTokenFixtures.VERIFIER, mock(CamNecT.server.domain.auth.limit.AuthMailRetryBudget.class)
         );
         when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
