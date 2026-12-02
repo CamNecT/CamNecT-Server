@@ -17,6 +17,10 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2).encode('utf-8')
 
 
+def receipt_revision(receipt):
+    return receipt.get('revision', int(receipt['sourceVersion']) * 1000 + 1)
+
+
 class Store:
     def read_priority_states(self, ids, include_receipts):
         return {article_id: {'failure': self.get_failure(article_id), 'metadata': self.get(article_id),
@@ -132,7 +136,7 @@ class LocalStore(Store):
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
             previous = self.get_publication(article_id)
-            if previous and previous['sourceVersion'] > receipt['sourceVersion']:
+            if previous and receipt_revision(previous) > receipt_revision(receipt):
                 return
             self.db.execute('INSERT OR REPLACE INTO publications VALUES (?,?)', (article_id, encode(receipt).decode()))
 
@@ -258,7 +262,7 @@ class AwsStore(Store):
             existing = self.table.get_item(Key={'pk': pk}, ConsistentRead=True).get('Item')
             condition = {'ConditionExpression': 'attribute_not_exists(pk)'}
             if existing:
-                if json.loads(existing['receipt'])['sourceVersion'] > receipt['sourceVersion']:
+                if receipt_revision(json.loads(existing['receipt'])) > receipt_revision(receipt):
                     return
                 condition = {'ConditionExpression': '#r = :previous',
                              'ExpressionAttributeNames': {'#r': 'receipt'},

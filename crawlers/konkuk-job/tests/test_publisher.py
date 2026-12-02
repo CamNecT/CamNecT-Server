@@ -46,6 +46,12 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(1, result['published'])
         self.assertEqual({}, self.store.get_failure('3'))
 
+    def test_older_mapping_receipt_cannot_replace_newer_revision(self):
+        current = {'sourceVersion': 1, 'revision': 1002}
+        self.store.save_publication('1', current)
+        self.store.save_publication('1', {'sourceVersion': 1})
+        self.assertEqual(current, self.store.get_publication('1'))
+
     def test_invalid_publication_json_has_no_receipt(self):
         for body in (b'<html>gateway error</html>', b'[]', b'{"status":200,"data":null}'):
             response = self.response()

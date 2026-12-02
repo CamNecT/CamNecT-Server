@@ -115,7 +115,8 @@ class Publisher:
                 if data['status'] in ('CREATED', 'UPDATED', 'UNCHANGED') and (
                         type(data.get('revision')) is not int or data['revision'] != payload['revision']):
                     raise PublishError('Publication revision mismatch', fatal=True)
-                receipt = {'sourceVersion': meta['version'], 'payloadHash': payload['contentHash'],
+                receipt = {'sourceVersion': meta['version'], 'revision': payload['revision'],
+                           'payloadHash': payload['contentHash'],
                            'destination': self.url,
                            'activityId': data['activityId'], 'status': data['status'], 'publishedAt': timestamp}
                 store.save_publication(record['articleId'], receipt)
