@@ -19,6 +19,36 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.app_memory_limit(1000 * mib, 2000 * mib, True, None)
 
+    def test_memory_limit_for_first_transition_and_later_releases(self):
+        mib = 1024 * 1024
+        cases = [
+            # container limit, saved limit, explicit limit, observed peak, expected limit (MiB)
+            (0, 0, "875", 982, 875),
+            (0, 0, "876", 982, None),
+            (0, 0, "", 982, None),
+            (0, 0, "", 600, 750),
+            (875, 875, "", 700, 875),
+            (875, 0, "850", 700, None),
+            (0, 875, "850", 700, None),
+            (0, 875, "875", 982, None),
+            (800, 800, "850", 860, None),
+            (800, 800, "850", 700, 850),
+        ]
+        for current, saved, manual, peak, expected in cases:
+            with self.subTest(current=current, saved=saved, manual=manual, peak=peak):
+                env = {"COMPOSE_PROFILES": "image-suggestions", "CAMNECT_APP_MEMORY_MIB": manual}
+                previous = {"CAMNECT_APP_MEMORY_BYTES": str(saved * mib)} if saved else {}
+                app = {"State": {"Running": True}, "HostConfig": {"Memory": current * mib}}
+                with (patch.object(release, "run", return_value=str(peak * mib)),
+                      patch.object(Path, "read_text", return_value="MemTotal: 1879084 kB")):
+                    if expected is None:
+                        with self.assertRaises(ValueError):
+                            release.configure_memory(env, previous, app)
+                        self.assertNotIn("CAMNECT_APP_MEMORY_BYTES", env)
+                    else:
+                        release.configure_memory(env, previous, app)
+                        self.assertEqual(env["CAMNECT_APP_MEMORY_BYTES"], str(expected * mib))
+
     def test_ocr_transport_probe_runs_with_a_validation_response(self):
         import urllib.error
         error = urllib.error.HTTPError("http://localhost/suggest", 400, "Invalid draft", {}, None)
