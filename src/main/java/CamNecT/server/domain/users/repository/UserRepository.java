@@ -47,6 +47,7 @@ public interface UserRepository extends JpaRepository<Users, Long> {
     boolean existsByUserIdAndRole(Long userId, UserRole role);
 
     @Modifying
+    @Transactional
     @Query("update Users u set u.lastAccessAt = :now where u.userId = :userId and (u.lastAccessAt is null or u.lastAccessAt < :cutoff)")
     int updateLastAccess(@Param("userId") Long userId, @Param("now") LocalDateTime now, @Param("cutoff") LocalDateTime cutoff);
 

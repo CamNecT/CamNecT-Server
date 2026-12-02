@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
+import org.springframework.web.servlet.HandlerMapping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -59,7 +60,7 @@ class AuthInterceptorTest {
 
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
         verify(tokenSessionService).requireActiveAccess(1L, "token");
-        verify(lastAccessService).record(1L);
+        verify(lastAccessService).record(user);
         verify(userActivity).record(user);
     }
 
@@ -91,6 +92,21 @@ class AuthInterceptorTest {
 
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
         verify(tokenSessionService, never()).requireActiveAccess(1L, "token");
+        verify(lastAccessService, never()).record(user);
+    }
+
+    @Test
+    void pushTokenRegistrationDoesNotCountAsActivity() throws Exception {
+        HttpServletRequest request = request("/api/notifications/push/tokens");
+        when(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))
+                .thenReturn("/api/notifications/push/tokens");
+        Users user = Users.builder().userId(1L).status(UserStatus.ACTIVE).build();
+        when(accountAccessGuard.requireAccessible(1L)).thenReturn(user);
+        when(jwtUtil.getRole("token")).thenReturn(UserRole.USER);
+
+        assertThat(interceptor.preHandle(request, mock(HttpServletResponse.class), new Object())).isTrue();
+        verify(lastAccessService, never()).record(user);
+        verify(userActivity, never()).record(user);
     }
 
     @Test

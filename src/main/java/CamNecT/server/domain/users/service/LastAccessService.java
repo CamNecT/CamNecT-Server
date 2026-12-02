@@ -1,19 +1,25 @@
 package CamNecT.server.domain.users.service;
 
 import CamNecT.server.domain.users.repository.UserRepository;
+import CamNecT.server.domain.users.model.Users;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
+import java.time.Clock;
+import java.time.ZoneId;
 
 @Service
 @RequiredArgsConstructor
 public class LastAccessService {
     private final UserRepository users;
+    private final Clock clock;
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
-    @Transactional
-    public void record(Long userId) {
-        LocalDateTime now = LocalDateTime.now();
-        users.updateLastAccess(userId, now, now.minusMinutes(5));
+    public void record(Users user) {
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), SEOUL);
+        LocalDateTime cutoff = now.minusMinutes(5);
+        if (user.getLastAccessAt() == null || user.getLastAccessAt().isBefore(cutoff)) {
+            users.updateLastAccess(user.getUserId(), now, cutoff);
+        }
     }
 }

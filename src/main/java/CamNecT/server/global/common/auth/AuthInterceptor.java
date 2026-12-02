@@ -74,11 +74,11 @@ public class AuthInterceptor implements HandlerInterceptor {
             if (!"/api/notifications/push/tokens".equals(request.getAttribute(
                     HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))) {
                 userActivity.record(user);
+                lastAccessService.record(user);
             }
         } else {
             verificationTokenGuard.requireCurrent(token, user, request);
         }
-        lastAccessService.record(userId);
         request.setAttribute("userId", userId);
 
         request.setAttribute("role", jwtUtil.getRole(token).name());
