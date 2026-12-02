@@ -19,7 +19,7 @@ public interface PushDeviceRepository extends JpaRepository<PushDevice, Long> {
           and exists (select u.userId from Users u where u.userId = p.userId and u.status not in (SUSPENDED, WITHDRAWN))
           and not exists (select o.userId from PushOptOut o where o.userId = p.userId)
           and not exists (select s.userId from ExpiredPenaltySummary s where s.userId = p.userId and s.permanentlyBanned = true)
-          and not exists (select ban.id from UserReportPenalty ban where ban.user.userId = p.userId
+          and not exists (select ban.penaltyId from UserReportPenalty ban where ban.user.userId = p.userId
                           and (ban.penaltyType = PERMANENT_BAN or
                               (ban.penaltyType = SUSPENDED_7_DAYS and ban.suspensionEndDate > local datetime)))
         """)
