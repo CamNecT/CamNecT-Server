@@ -23,6 +23,7 @@ import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.global.common.auth.AccountAccessGuard;
+import CamNecT.server.global.common.view.ViewCountWindow;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.common.response.errorcode.bydomains.CommunityErrorCode;
@@ -46,8 +47,6 @@ import java.util.*;
 import java.util.stream.Collectors;
 import CamNecT.server.global.point.service.CommunityRewardService;
 import org.springframework.transaction.annotation.Isolation;
-import java.time.LocalDate;
-import java.time.ZoneId;
 
 @Slf4j
 @Service
@@ -65,6 +64,7 @@ public class PostServiceImpl implements PostService {
     private final BoardsRepository boardsRepository;
     private final PostsRepository postsRepository;
     private final PostStatsRepository postStatsRepository;
+    private final ViewCountWindow viewCountWindow;
     private final PostTagsRepository postTagsRepository;
 
 
@@ -274,7 +274,12 @@ public class PostServiceImpl implements PostService {
     @Transactional
     @Override
     public PostDetailResponse getDetail(Long userId, Long postId) {
+        return getDetail(userId, postId, true);
+    }
 
+    @Transactional
+    @Override
+    public PostDetailResponse getDetail(Long userId, Long postId, boolean countView) {
         Posts post = postsRepository.findByIdForRead(postId)
                 .orElseThrow(() -> new CustomException(CommunityErrorCode.POST_NOT_FOUND));
 
@@ -282,15 +287,13 @@ public class PostServiceImpl implements PostService {
 
         postAccessPolicy.requireGuestReadable(userId, post);
         PostStats stats;
-        if (userId == null || Objects.equals(userId, post.getUser().getUserId())) {
+        if (!countView || userId == null || Objects.equals(userId, post.getUser().getUserId())) {
             stats = postStatsRepository.findByPost_Id(postId)
                     .orElseThrow(() -> new CustomException(CommunityErrorCode.POST_STATS_NOT_FOUND));
         } else {
             stats = postStatsRepository.findByPostIdForUpdate(postId)
                     .orElseThrow(() -> new CustomException(CommunityErrorCode.POST_STATS_NOT_FOUND));
-            var day = LocalDate.now(ZoneId.of("Asia/Seoul"));
-            if (postStatsRepository.insertViewer(postId, userId, day) > 0
-                    || postStatsRepository.advanceViewDay(postId, userId, day) > 0) {
+            if (viewCountWindow.claim(ViewCountWindow.Target.POST, postId, userId)) {
                 stats.incView();
             }
         }
