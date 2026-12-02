@@ -39,6 +39,8 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -62,10 +64,14 @@ public class RecruitmentService {
     private final ApplicationEventPublisher eventPublisher;
     private final AuthorAssembler authorAssembler;
 
+    private static boolean deadlinePassed(LocalDate deadline) {
+        return deadline == null || deadline.isBefore(LocalDate.now(ZoneId.of("Asia/Seoul")));
+    }
+
     @Transactional
     public TeamRecruitment createRecruitment(Long userId, RecruitmentRequest request) {
         accountAccessGuard.requireAccessibleForUpdate(userId);
-        if (request == null || request.activityId() == null) {
+        if (request == null || request.activityId() == null || deadlinePassed(request.recruitDeadline())) {
             throw new CustomException(ErrorCode.BAD_REQUEST);
         }
 
@@ -140,6 +146,9 @@ public class RecruitmentService {
         }
 
         // 4. 수정 적용
+        if (!Objects.equals(request.recruitDeadline(), recruitment.getRecruitDeadline()) && deadlinePassed(request.recruitDeadline())) {
+            throw new CustomException(ErrorCode.BAD_REQUEST);
+        }
         recruitment.update(request);
     }
 
@@ -200,7 +209,7 @@ public class RecruitmentService {
 
         //요청 가능 상태인지 확인
         if (recruitment.getRecruitStatus() == RecruitStatus.CLOSED
-                || recruitment.getRecruitDeadline().isBefore(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul"))))
+                || deadlinePassed(recruitment.getRecruitDeadline()))
             throw new CustomException(ActivityErrorCode.RECRUITMENT_CLOSED);
 
         //신청 객체 생성 및 저장

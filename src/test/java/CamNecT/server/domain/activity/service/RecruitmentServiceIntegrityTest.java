@@ -64,7 +64,7 @@ class RecruitmentServiceIntegrityTest {
         RecruitmentRequest request = new RecruitmentRequest(
                 10L,
                 "모집글",
-                LocalDate.of(2026, 12, 31),
+                LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).plusDays(10),
                 2,
                 "함께할 팀원을 모집합니다."
         );
@@ -91,12 +91,12 @@ class RecruitmentServiceIntegrityTest {
                 .userId(1L)
                 .title("기존 제목")
                 .content("기존 본문")
-                .recruitDeadline(LocalDate.of(2026, 12, 31))
+                .recruitDeadline(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).plusDays(10))
                 .build();
         RecruitmentRequest request = new RecruitmentRequest(
                 10L,
                 "수정 제목",
-                LocalDate.of(2027, 1, 31),
+                LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).plusDays(12),
                 3,
                 "수정 본문"
         );
@@ -121,7 +121,7 @@ class RecruitmentServiceIntegrityTest {
                 .userId(1L)
                 .title("모집글")
                 .content("본문")
-                .recruitDeadline(LocalDate.of(2026, 12, 31))
+                .recruitDeadline(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).plusDays(10))
                 .build();
         when(accountAccessGuard.requireAccessibleForUpdate(2L)).thenReturn(user);
         when(recruitmentRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(recruitment));
@@ -145,7 +145,7 @@ class RecruitmentServiceIntegrityTest {
                 .userId(1L)
                 .title("모집글")
                 .content("본문")
-                .recruitDeadline(LocalDate.of(2026, 12, 31))
+                .recruitDeadline(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).plusDays(10))
                 .build();
         ChatRequest waiting = mock(ChatRequest.class);
 
@@ -193,7 +193,7 @@ class RecruitmentServiceIntegrityTest {
                 .userId(1L)
                 .title("모집글")
                 .content("본문")
-                .recruitDeadline(LocalDate.of(2026, 12, 31))
+                .recruitDeadline(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).plusDays(10))
                 .build();
         when(accountAccessGuard.requireAccessibleForUpdate(9L)).thenReturn(admin);
         when(recruitmentRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(recruitment));
@@ -274,7 +274,7 @@ class RecruitmentServiceIntegrityTest {
                 .userId(1L)
                 .title("모집글")
                 .content("본문")
-                .recruitDeadline(LocalDate.of(2026, 12, 31))
+                .recruitDeadline(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).plusDays(10))
                 .build();
         when(recruitmentRepository.findUserIdByRecruitId(20L)).thenReturn(Optional.of(1L));
         when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(activeUser(1L)));

@@ -60,6 +60,18 @@ class ActivityDetailViewIntegrationTest {
     @Autowired ChatService chats;
 
     @Test
+    void expiredRecruitmentRejectsApplicationWithoutCreatingARequest() {
+        Users owner = createUser(UserRole.USER);
+        Users applicant = createUser(UserRole.USER);
+        var expired = TeamRecruitment.builder().userId(owner.getUserId()).title("모집").content("모집")
+                .recruitDeadline(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).minusDays(1)).build();
+        em.persist(expired);
+        assertThatThrownBy(() -> recruitments.applyToTeam(applicant.getUserId(), expired.getRecruitId(),
+                new RecruitmentApplyRequest("지원"))).isInstanceOfSatisfying(CustomException.class,
+                ex -> assertThat(ex.getErrorCode()).isEqualTo(ActivityErrorCode.RECRUITMENT_CLOSED));
+    }
+
+    @Test
     void rejectingTeamRequestUpdatesItsApplicationStatus() {
         Users owner = createUser(UserRole.USER);
         Users applicant = createUser(UserRole.USER);
