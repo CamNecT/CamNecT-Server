@@ -249,6 +249,21 @@ class ActivityImportIntegrationTest {
         assertThat(activityTags.findTagsForDetail(id)).extracting(tag -> tag.id()).containsExactly(tagId);
     }
 
+    @Test void manualTagAddedToPreviouslyUntaggedJobPreventsSubsequentOverwrite() throws Exception {
+        var first = payload(1);
+        first.put("tagIds", List.of());
+        long id = post(first).getBody().at("/data/activityId").asLong();
+        var tx = new TransactionTemplate(transactionManager);
+        tx.executeWithoutResult(status -> activityTags.save(
+                CamNecT.server.domain.activity.model.external_activity.ExternalActivityTag.builder()
+                        .activity(activities.getReferenceById(id)).tag(tags.getReferenceById(tagId)).build()));
+        var changed = payload(2);
+        changed.put("title", "Changed at source");
+        changed.put("contentHash", "c".repeat(64));
+        assertThat(post(changed).getBody().at("/data/status").asText()).isEqualTo("MANUAL_OVERRIDE");
+        assertThat(activities.findById(id).orElseThrow().getTitle()).isEqualTo(first.get("title"));
+    }
+
     @Test void preservesManualTagEditsAndRejectsLegacyWriter() throws Exception {
         String legacy = "/api/internal/activity-imports/konkuk-job";
         assertThat(postTo(payload(1), SECRET, Instant.now().getEpochSecond(), legacy, legacy)
