@@ -97,7 +97,9 @@ public class FollowerPostDeliveryService {
         });
         if (delivery == null) return false;
         try {
-            if ("inbox".equals(delivery.channel())) {
+            if (!stillDeliverable(delivery)) {
+                finish(delivery);
+            } else if ("inbox".equals(delivery.channel())) {
                 transaction.executeWithoutResult(status -> createInboxAndChannels(delivery));
             } else {
                 send(delivery);
@@ -112,6 +114,19 @@ public class FollowerPostDeliveryService {
                     delivery.id(), attempt, retry, e.getClass().getSimpleName());
         }
         return true;
+    }
+
+    private boolean stillDeliverable(Delivery d) {
+        int count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM posts p
+                JOIN user_follow f ON f.following_id = p.user_id AND f.follower_id = ?
+                JOIN users actor ON actor.user_id = p.user_id
+                JOIN users receiver ON receiver.user_id = f.follower_id
+                WHERE p.post_id = ? AND p.user_id = ? AND p.status = 'PUBLISHED' AND p.is_anonymous = false
+                  AND actor.status NOT IN ('WITHDRAWN', 'SUSPENDED')
+                  AND receiver.status NOT IN ('WITHDRAWN', 'SUSPENDED')
+                """, Integer.class, d.recipientId(), d.postId(), d.actorId());
+        return count > 0;
     }
 
     private void createInboxAndChannels(Delivery d) {

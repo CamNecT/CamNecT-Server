@@ -43,6 +43,17 @@ class FollowerPostDeliveryIntegrationTest {
         when(links.resolveOrFallback(any())).thenReturn("/post/5");
         var worker = new FollowerPostDeliveryService(jdbc, tx, new NotificationService(notifications, null, null, null),
                 links, mock(NotificationWsPublisher.class), devices, fcm, Clock.systemUTC());
+        jdbc.update("""
+                INSERT INTO users (user_id, username, password_hash, name, role, status, created_at, updated_at)
+                SELECT x, CONCAT('follower-test', x), 'unused', 'name', 'USER', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                FROM SYSTEM_RANGE(10,12)
+                """);
+        jdbc.update("INSERT INTO boards(board_id, code, name) VALUES (1, 'INFO', 'info')");
+        jdbc.update("""
+                INSERT INTO posts (post_id, board_id, user_id, title, context, status, access_type, is_anonymous, created_at, updated_at)
+                SELECT x, 1, 10, 'title', 'content', 'PUBLISHED', 'FREE', false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                FROM SYSTEM_RANGE(4,6)
+                """);
         jdbc.update("INSERT INTO user_follow(follower_id, following_id, created_at, updated_at) VALUES (12, 10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
         tx.executeWithoutResult(status -> { worker.enqueue(4L, 10L, "rolled back"); status.setRollbackOnly(); });
         tx.executeWithoutResult(status -> worker.enqueue(5L, 10L, "posted"));
@@ -56,6 +67,11 @@ class FollowerPostDeliveryIntegrationTest {
         assertThat(worker.processOne()).isFalse();
         verify(fcm).sendToTokens(eq(List.of("first")), any());
         verify(fcm, times(2)).sendToTokens(eq(List.of("second")), any());
+        tx.executeWithoutResult(status -> worker.enqueue(6L, 10L, "hidden"));
+        jdbc.update("UPDATE posts SET status = 'HIDDEN' WHERE post_id = 6");
+        assertThat(worker.processOne()).isTrue();
+        assertThat(worker.processOne()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE post_id = 6", Integer.class)).isZero();
         worker.stop();
     }
 }
