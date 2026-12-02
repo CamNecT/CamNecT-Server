@@ -100,6 +100,7 @@ public class AdminDocumentVerificationService {
                 u.getName(),
 
                 p != null ? p.getStudentNo() : null,
+                s.getSubmittedStudentNo(),
                 p != null ? p.getYearLevel() : null,
                 p != null ? p.getInstitutionId() : null,
                 p != null ? p.getMajorId() : null,

@@ -77,7 +77,7 @@ public class DocumentVerificationService {
 
     // ===== submit (단일 key) =====
     @Transactional
-    public SubmitDocumentVerificationResponse submit(Long userId, DocumentType docType, String documentKey) {
+    public SubmitDocumentVerificationResponse submit(Long userId, DocumentType docType, String documentKey, String studentNo) {
 
         if (!StringUtils.hasText(documentKey)) {
             throw new CustomException(VerificationErrorCode.DOCUMENTS_REQUIRED);
@@ -105,6 +105,7 @@ public class DocumentVerificationService {
         DocumentVerificationSubmission sub = DocumentVerificationSubmission.builder()
                 .userId(userId)
                 .docType(docType)
+                .submittedStudentNo(studentNo)
                 .status(VerificationStatus.PENDING)
                 .submittedAt(LocalDateTime.now())
                 .build();
@@ -165,7 +166,7 @@ public class DocumentVerificationService {
         return new DocumentVerificationDetailResponse(
                 r.getId(), r.getDocType(), r.getStatus(),
                 r.getSubmittedAt(), r.getReviewedAt(), r.getRejectReason(),
-                file
+                file, r.getSubmittedStudentNo()
         );
     }
 
