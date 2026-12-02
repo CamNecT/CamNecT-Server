@@ -36,4 +36,6 @@ def handler(event, context):
             failures.append(f'{board}: {type(exc).__name__}: {str(exc)[:180]}')
     if failures:
         raise RuntimeError('; '.join(failures))
+    if mode == 'both' and event.get('scheduled') is True:
+        print(json.dumps({'event': 'scheduled-crawl-complete'}))
     return {**reports.get('job', reports.get('student', {})), 'boards': reports}

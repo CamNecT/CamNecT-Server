@@ -54,6 +54,14 @@ class DiscordAlertTests(unittest.TestCase):
         result = self.payload(event(ConnectionTest=True))
         self.assertIn('실제 장애 아님', result['embeds'][0]['title'])
 
+    def test_schedule_alarm_has_separate_identity_and_message(self):
+        arn = ALARM + '-missing'
+        data = event(AlarmArn=arn, AlarmName='crawler-errors-missing')
+        with self.assertRaises(NotificationError):
+            self.payload(data)
+        result = make_payload(data, topic_arn=TOPIC, alarm_arn=ALARM, scheduled_alarm_arn=arn)
+        self.assertIn('정기 실행 누락', result['embeds'][0]['title'])
+
     def test_rejects_other_topic_source_or_batched_records(self):
         variants = []
         for field, value in [('EventSource', 'other'), ('TopicArn', TOPIC + '-other')]:

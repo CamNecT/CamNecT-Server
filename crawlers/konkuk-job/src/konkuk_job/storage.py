@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+import time
 import uuid
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -16,7 +17,16 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2).encode('utf-8')
 
 
+def receipt_revision(receipt):
+    return receipt.get('revision', int(receipt['sourceVersion']) * 1000 + 1)
+
+
 class Store:
+    def read_priority_states(self, ids, include_receipts):
+        return {article_id: {'failure': self.get_failure(article_id), 'metadata': self.get(article_id),
+                             'receipt': self.get_publication(article_id) if include_receipts else None}
+                for article_id in ids}
+
     def record_failure(self, article_id, phase, error):
         previous = self.get_failure(article_id) or {}
         attempts = min(int(previous.get('attempts', 0)) + 1, 32)
@@ -28,6 +38,10 @@ class Store:
         old = self.get(record['articleId'])
         if expected_meta is not None and old != expected_meta:
             raise RuntimeError('Source changed before save; inspect before retrying')
+        outcome, _ = self.save_snapshot(record, raw_html, old)
+        return outcome
+
+    def save_snapshot(self, record, raw_html, old):
         digest, timestamp = content_hash(record), now()
         changed = old is None or old['contentHash'] != digest
         version = int(old['version']) + int(changed) if old else 1
@@ -45,7 +59,8 @@ class Store:
                 'lastSeenAt': timestamp, 'snapshotKey': key,
                 'title': record['title'], 'reviewStatus': 'PENDING'}
         self.put_meta(meta, old, changed)
-        return 'created' if old is None else 'updated' if changed else 'unchanged'
+        outcome = 'created' if old is None else 'updated' if changed else 'unchanged'
+        return outcome, meta
 
     def blob(self, data, extension='bin'):
         digest = hashlib.sha256(data).hexdigest()
@@ -119,6 +134,10 @@ class LocalStore(Store):
 
     def save_publication(self, article_id, receipt):
         with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            previous = self.get_publication(article_id)
+            if previous and receipt_revision(previous) > receipt_revision(receipt):
+                return
             self.db.execute('INSERT OR REPLACE INTO publications VALUES (?,?)', (article_id, encode(receipt).decode()))
 
     def all_metadata(self):
@@ -158,6 +177,32 @@ class AwsStore(Store):
     def __init__(self, table, bucket, s3, source=SOURCE):
         self.source = source
         self.table, self.bucket, self.s3 = table, bucket, s3
+
+    def read_priority_states(self, ids, include_receipts):
+        states = {article_id: {} for article_id in ids}
+        partitions = {}
+        for article_id in states:
+            pk = f'{self.source}#{article_id}'
+            partitions[pk] = (article_id, 'metadata')
+            partitions['FAILURE#' + pk] = (article_id, 'failure')
+            if include_receipts:
+                partitions['PUBLISH#' + pk] = (article_id, 'receipt')
+        keys = [{'pk': pk} for pk in partitions]
+        table_name = self.table.name
+        for offset in range(0, len(keys), 100):
+            request = {table_name: {'Keys': keys[offset:offset + 100], 'ConsistentRead': True}}
+            for attempt in range(5):
+                result = self.table.meta.client.batch_get_item(RequestItems=request)
+                for item in result['Responses'].get(table_name, []):
+                    article_id, field = partitions[item['pk']]
+                    states[article_id][field] = json.loads(item[field])
+                request = result.get('UnprocessedKeys', {})
+                if not request:
+                    break
+                if attempt == 4:
+                    raise RuntimeError('DynamoDB did not return all requested crawl states')
+                time.sleep(0.05 * (2 ** attempt))
+        return states
 
     def get_pending(self):
         item = self.table.get_item(Key={'pk': f'CURSOR#{self.source}'}, ConsistentRead=True).get('Item')
@@ -210,7 +255,24 @@ class AwsStore(Store):
         return json.loads(item['receipt']) if item else None
 
     def save_publication(self, article_id, receipt):
-        self.table.put_item(Item={'pk': f'PUBLISH#{self.source}#{article_id}', 'receipt': encode(receipt).decode()})
+        from botocore.exceptions import ClientError
+        pk = f'PUBLISH#{self.source}#{article_id}'
+        # Older rows only have a JSON receipt. Compare the observed value during rollout.
+        for attempt in range(3):
+            existing = self.table.get_item(Key={'pk': pk}, ConsistentRead=True).get('Item')
+            condition = {'ConditionExpression': 'attribute_not_exists(pk)'}
+            if existing:
+                if receipt_revision(json.loads(existing['receipt'])) > receipt_revision(receipt):
+                    return
+                condition = {'ConditionExpression': '#r = :previous',
+                             'ExpressionAttributeNames': {'#r': 'receipt'},
+                             'ExpressionAttributeValues': {':previous': existing['receipt']}}
+            try:
+                self.table.put_item(Item={'pk': pk, 'receipt': encode(receipt).decode()}, **condition)
+                return
+            except ClientError as error:
+                if error.response['Error']['Code'] != 'ConditionalCheckFailedException' or attempt == 2:
+                    raise
 
     def put_bytes(self, key, value):
         from botocore.exceptions import ClientError

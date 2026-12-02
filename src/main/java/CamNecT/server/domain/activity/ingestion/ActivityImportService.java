@@ -159,8 +159,7 @@ public class ActivityImportService {
     }
 
     private boolean matchesManagedHash(ActivityImport entry, ExternalActivity activity, boolean student) {
-        return entry.getManagedHash().equals(managedHash(activity, student))
-                || (!student && entry.getManagedHash().equals(managedHash(activity, true)));
+        return entry.getManagedHash().equals(managedHash(activity, student));
     }
 
     private String managedHash(ExternalActivity activity, boolean student) {
