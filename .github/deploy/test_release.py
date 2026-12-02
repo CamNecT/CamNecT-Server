@@ -41,6 +41,7 @@ class ReleaseTest(unittest.TestCase):
                   patch.object(release, "CHECKSUM", release.digest("reader")),
                   patch.object(release, "configure_memory") as memory,
                   patch.object(release, "run", return_value=""),
+                  patch.dict(os.environ, {"CAMNECT_SERVER_IMAGE": "repo@sha256:" + "a" * 64}),
                   patch.object(release, "compose"),
                   patch.object(release, "ready")):
                 release.release(stage)
@@ -48,6 +49,17 @@ class ReleaseTest(unittest.TestCase):
             self.assertTrue(Path(".camnect-release.json").exists())
             self.assertFalse(stage.exists())
             self.assertEqual((retained / "note").read_text(), "keep")
+
+    def test_restart_loads_the_recorded_digest_and_memory(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            image = "repo@sha256:" + "f" * 64
+            Path(".camnect-release.json").write_text(json.dumps(
+                {"app_digest": image, "CAMNECT_APP_MEMORY_BYTES": "123", "unknown": "ignore"}))
+            with patch.object(release, "compose") as compose, patch.object(release, "ready"):
+                release.restart_current()
+            env = compose.call_args.args[0]
+            self.assertEqual((env["CAMNECT_SERVER_IMAGE"], env["CAMNECT_APP_MEMORY_BYTES"]), (image, "123"))
+            self.assertNotIn("unknown", env)
 
     def test_first_ocr_enable_requires_provisioned_digest(self):
         with self.assertRaisesRegex(ValueError, "full SHA-256"):

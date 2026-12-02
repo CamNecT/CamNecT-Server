@@ -13,7 +13,7 @@ import time
 from urllib.request import urlopen
 
 COMPOSE = "docker-compose.prod.yml"
-FILES = (COMPOSE, "tag-suggestions/worker.py", "tag-suggestions/image_worker.py")
+FILES = (COMPOSE, "tag-suggestions/worker.py", "tag-suggestions/image_worker.py", ".github/deploy/release.py")
 READER = "/etc/camnect/readers/camnect-v1.3.1.zip"
 CHECKSUM = "a988b4c1209582541db1df0bcc18c2c5fcf334440aa00dc21a9b83e02762f4b9"
 
@@ -193,6 +193,7 @@ def release(stage):
         ready(env, health)
         manifest = snapshot / "new-release.json"
         settings = {key: env[key] for key in env if key in RELEASE_SETTINGS}
+        settings["app_digest"] = env["CAMNECT_SERVER_IMAGE"]
         if app:
             settings["rollback_tag"] = previous["CAMNECT_SERVER_IMAGE"]
         manifest.write_text(json.dumps(settings))
@@ -228,7 +229,7 @@ def release(stage):
                 print("Previous rollback tag could not be retired", file=sys.stderr)
         # Remove only the known uploaded files from a successful SHA-specific staging directory.
         if stage.parent == Path("incoming") and re.fullmatch(r"[a-f0-9]{40}", stage.name):
-            for name in (*FILES, ".github/deploy/check-phone-deployment.py", ".github/deploy/release.py"):
+            for name in (*FILES, ".github/deploy/check-phone-deployment.py"):
                 (stage / name).unlink(missing_ok=True)
             for name in (".github/deploy", ".github", "tag-suggestions", "."):
                 try:
@@ -241,6 +242,18 @@ RELEASE_SETTINGS = {"CAMNECT_APP_MEMORY_BYTES", "CAMNECT_TAG_WORKER_SHA", "COMPO
                     "CAMNECT_OCR_IMAGE", "CAMNECT_OCR_WORKER_SHA"}
 
 
+def restart_current():
+    saved = json.loads(Path(".camnect-release.json").read_text())
+    image = saved["app_digest"]
+    if not re.fullmatch(r"[^\\s@]+@sha256:[a-f0-9]{64}", image):
+        raise ValueError("Current release has no immutable app image")
+    env = dict(os.environ)
+    env.update({key: value for key, value in saved.items() if key in RELEASE_SETTINGS})
+    env["CAMNECT_SERVER_IMAGE"] = image
+    compose(env, "up", "-d", "--remove-orphans")
+    ready(env, "http://127.0.0.1:8082/actuator/health/readiness")
+
+
 def interrupt(signum, frame):
     raise InterruptedError("Release interrupted")
 
@@ -248,4 +261,7 @@ def interrupt(signum, frame):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGHUP, interrupt)
-    release(Path(sys.argv[1]))
+    if sys.argv[1:] == ["--restart-current"]:
+        restart_current()
+    else:
+        release(Path(sys.argv[1]))
