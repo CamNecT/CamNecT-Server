@@ -71,11 +71,11 @@ public class SmtpEmailSender implements EmailSender {
                 """.formatted(code, expiresMinutes);
 
             // 보안상 code는 로그에 남기지 않는 편이 좋습니다.
-            log.info("[mail] send verification code to={}", toEmail);
+            log.debug("[mail] sending verification code");
             helper.setText(text, html); //html 우선. html이 안되는 환경이면 text
             mailSender.send(mimeMessage);
         } catch (MessagingException | MailException e) {
-            log.error("[mail] send failed to={}", toEmail, e);
+            log.error("[mail] send failed. errorType={}", e.getClass().getSimpleName());
             throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED, e);
         }
     }
@@ -174,12 +174,12 @@ public class SmtpEmailSender implements EmailSender {
                     </div>
                     """.formatted(badge, message, reasonHtml);
 
-            log.info("[mail] send document verification result to={} decision={}", toEmail, decision);
+            log.debug("[mail] sending document review notification");
             helper.setText(text, html);
             mailSender.send(mimeMessage);
 
         } catch (MessagingException | MailException e) {
-            log.error("[mail] send failed to={}", toEmail, e);
+            log.error("[mail] send failed. errorType={}", e.getClass().getSimpleName());
             throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED, e);
         }
     }
