@@ -32,6 +32,7 @@ Parameters:
 Conditions:
   HasAlarmTopic: !Not [!Equals [!Ref AlarmTopicArn, '']]
   ReserveExecution: !Equals [!Ref ReservedConcurrency, 1]
+  ScheduleEnabled: !Equals [!Ref ScheduleState, ENABLED]
 Rules:
   CorrectAccount:
     Assertions:
@@ -132,6 +133,7 @@ Resources:
           Type: ScheduleV2
           Properties:
             ScheduleExpression: rate(6 hours)
+            Input: '{"scheduled":true}'
             State: !Ref ScheduleState
             FlexibleTimeWindow:
               Mode: 'OFF'
@@ -159,7 +161,35 @@ Resources:
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
+  ScheduledSuccessMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref CrawlerLogs
+      FilterPattern: '{ $.event = "scheduled-crawl-complete" }'
+      MetricTransformations:
+        - MetricNamespace: Camnect/Crawler
+          MetricName: !Sub '${AWS::StackName}-ScheduledSuccess'
+          MetricValue: '1'
+  ScheduledSuccessAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: ScheduleEnabled
+    Properties:
+      AlarmDescription: Both boards must complete a scheduled run within two six-hour periods.
+      AlarmActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+      OKActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+      Namespace: Camnect/Crawler
+      MetricName: !Sub '${AWS::StackName}-ScheduledSuccess'
+      Statistic: Sum
+      Period: 21600
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
 Outputs:
+  ScheduledSuccessAlarmArn:
+    Condition: ScheduleEnabled
+    Value: !GetAtt ScheduledSuccessAlarm.Arn
   FunctionName:
     Value: !Ref Crawler
   ArchiveBucket:
