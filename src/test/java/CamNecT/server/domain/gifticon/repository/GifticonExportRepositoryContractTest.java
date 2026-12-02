@@ -18,7 +18,7 @@ class GifticonExportRepositoryContractTest {
     void unbatchedSelectionLocksOnlyPurchasesInStableOrder() throws Exception {
         Method method = GifticonPurchaseRepository.class.getMethod(
                 "findNextUnbatchedForExport",
-                Pageable.class
+                long.class, Pageable.class
         );
 
         assertThat(method.getAnnotation(Lock.class).value())
@@ -26,7 +26,7 @@ class GifticonExportRepositoryContractTest {
 
         String query = normalize(method.getAnnotation(Query.class).value());
         assertThat(query).contains(
-                "where p.exportBatch is null",
+                "where p.exportBatch is null and p.id <= :throughId",
                 "order by p.requestedAt asc, p.id asc"
         );
         assertThat(query).doesNotContain("join fetch");
