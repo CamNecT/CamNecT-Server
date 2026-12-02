@@ -62,6 +62,7 @@ PYTHONPATH=src .venv/bin/python -m konkuk_job --data-dir data/local --max-articl
 
 `template.yaml`은 새 계정 `117088935250`용 SAM 템플릿이다.
 
+- 서버 PR 머지로 운영 Lambda 패키지는 교체되지 않는다. 운영 배포 담당자가 비공개 판독기를 포함한 릴리스 패키지를 재생성해 Lambda와 SAM 스택을 별도로 배포한다.
 - Lambda Python 3.13/arm64, 동시 실행 1개, 최대 600초.
 - EventBridge Scheduler 6시간 주기, **기본 DISABLED**.
 - 비공개 S3에 원문/버전/실행 기록, DynamoDB에 최신 상태 저장.
