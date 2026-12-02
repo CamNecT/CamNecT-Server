@@ -13,7 +13,7 @@ public record PointHistoryResponse(List<Item> items,
                        @Schema(description = "해당 거래 직후 잔액") int balanceAfter, LocalDateTime createdAt) {
         public static Item from(PointTransaction tx) {
             return new Item(tx.getId(), tx.getTransactionType(), tx.getSourceType(),
-                    tx.getSourceType().getDescription(), tx.getPointChange(), tx.getBalanceAfter(), tx.getCreatedAt());
+                    tx.getSourceType().describeTransaction(tx.getEventKey()), tx.getPointChange(), tx.getBalanceAfter(), tx.getCreatedAt());
         }
     }
 }

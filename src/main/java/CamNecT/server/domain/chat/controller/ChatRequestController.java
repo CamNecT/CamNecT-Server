@@ -54,7 +54,7 @@ public class ChatRequestController {
         );
     }
 
-    @Operation(summary = "커피챗 요청 수락/거절", description = "받은 커피챗 요청을 수락하거나 거절합니다. 수락 시 채팅방이 생성됩니다.")
+    @Operation(summary = "커피챗 요청 또는 팀원 모집 지원 수락/거절", description = "받은 요청을 수락하면 채팅방이 생성됩니다. 보상 대상은 커피챗의 경우 수락자, 팀원 모집의 경우 지원자입니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 요청 ID·응답값 검증 실패 / 48002 이미 반대 상태로 처리되었거나 종료된 요청", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

@@ -156,7 +156,7 @@ public class PostController {
 
     @Operation(
             summary = "게시글 상세 조회",
-            description = "게시글의 상세 내용과 첨부파일 목록, 좋아요/북마크 여부 등을 조회합니다. 질문글은 답변 채택 전까지 공개되고 채택 후 유료 열람 정책이 적용됩니다. 비회원이 활성 회원의 비익명 정보글을 조회하면 작성자 정보에는 학과와 학번에서 추출한 4자리 입학연도만 포함됩니다."
+            description = "게시글의 상세 내용과 첨부파일 목록, 좋아요/북마크 여부 등을 조회합니다. 정보글은 무료이며 비회원도 열람할 수 있습니다. 질문글 상세는 로그인이 필요합니다. 회원은 채택 전까지 무료로 읽을 수 있고, 채택 후에도 상세 조회만으로 포인트가 차감되지는 않습니다. 비회원이 활성 회원의 비익명 정보글을 조회하면 작성자 정보에는 학과와 학번에서 추출한 4자리 입학연도만 포함됩니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
@@ -194,7 +194,7 @@ public class PostController {
     }
 
     //댓글 채택
-    @Operation(summary = "댓글 채택", description = "질문글(Q&A) 등에서 특정 댓글을 해결책으로 채택합니다. 작성자만 가능합니다.")
+    @Operation(summary = "댓글 채택", description = "질문 작성자가 본인 질문에 달린 다른 사람의 댓글 하나를 채택합니다. 채택 시 질문 작성자의 포인트는 차감되지 않으며, 답변자 보상은 별도 지급 조건을 적용합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 잘못된 게시글 또는 댓글 ID 형식", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -235,7 +235,7 @@ public class PostController {
     //글 구매
     @Operation(
             summary = "유료 글 액세스 권한 구매",
-            description = "채택되어 유료 전환된 질문글의 열람 권한을 포인트로 구매합니다. 아직 채택되지 않은 질문글, 무료 글, 질문 작성자와 채택 답변 작성자는 포인트를 차감하지 않고 GRANTED를 반환합니다."
+            description = "채택되어 유료 전환된 질문글의 열람 권한을 포인트로 구매합니다. 무료 글, 질문 작성자, 채택 답변 작성자 또는 기존 구매자에게는 추가 차감 없이 GRANTED를 반환합니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
@@ -281,7 +281,7 @@ public class PostController {
         return ApiResponse.success(postAttachmentsService.presignAttachmentsBatch(userId, req));
     }
 
-    @Operation(summary = "첨부파일 다운로드 URL 발급(보험)", description = "게시글의 첨부파일을 다운로드하기 위한 임시 URL을 발급받습니다. 채택 후 유료 전환된 질문글은 질문 작성자·채택 답변 작성자·구매자만 발급할 수 있습니다.(getDetail()에서 첨부파일 발급 실패시 호출)")
+    @Operation(summary = "첨부파일 다운로드 URL 발급", description = "게시글의 첨부파일을 다운로드하기 위한 임시 URL을 발급받습니다. 채택 후 유료 전환된 질문글은 질문 작성자, 채택 답변 작성자, 구매자 또는 관리자가 발급할 수 있습니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 잘못된 게시글 또는 첨부파일 ID 형식", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

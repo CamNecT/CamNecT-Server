@@ -7,6 +7,9 @@ public record PointEvent(
         Long requestId,
         String eventKey
 ) {
+    static final String TEAM_RECRUIT_PAIR_PREFIX = "TEAM_RECRUIT_PAIR:";
+    static final String COFFEECHAT_PAIR_PREFIX = "COFFEECHAT_PAIR:";
+
     public static PointEvent postAccess(Long userId, Long postId) {
         String key = "POST_ACCESS:" + userId + ":" + postId;
         return new PointEvent(PointSource.POST_ACCESS_PURCHASE, postId, null, key);
@@ -31,11 +34,11 @@ public record PointEvent(
 
     public static PointEvent teamRecruitAccepted(Long userId, Long organizerId, Long requestId) {
         return new PointEvent(PointSource.COFFEECHAT_ACCEPTANCE, null, requestId,
-                "TEAM_RECRUIT_PAIR:" + userId + ":" + organizerId);
+                TEAM_RECRUIT_PAIR_PREFIX + userId + ":" + organizerId);
     }
 
     public static PointEvent coffeeChatAccepted(Long userId, Long opponentId, Long requestId) {
-        String key = "COFFEECHAT_PAIR:" + userId + ":" + opponentId;
+        String key = COFFEECHAT_PAIR_PREFIX + userId + ":" + opponentId;
         return new PointEvent(PointSource.COFFEECHAT_ACCEPTANCE, null, requestId, key);
     }
 
