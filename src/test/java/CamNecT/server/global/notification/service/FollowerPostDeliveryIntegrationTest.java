@@ -1,0 +1,61 @@
+package CamNecT.server.global.notification.service;
+
+import CamNecT.server.global.common.config.QuerydslConfig;
+import CamNecT.server.global.notification.repository.NotificationRepository;
+import CamNecT.server.global.notification.util.FCMSender;
+import CamNecT.server.global.notification.util.NotificationLinkResolver;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+@DataJpaTest
+@Import(QuerydslConfig.class)
+@ActiveProfiles("test")
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class FollowerPostDeliveryIntegrationTest {
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager manager;
+    @Autowired NotificationRepository notifications;
+
+    @Test void committedPostEnqueuesOnlyItsFollowersAndRetriesOnlyTheFailedDevice() throws Exception {
+        var tx = new TransactionTemplate(manager);
+        var devices = mock(PushDeviceService.class);
+        when(devices.findEnabledTokens(12L)).thenReturn(List.of("first", "second"));
+        var fcm = mock(FCMSender.class);
+        when(fcm.sendToTokens(eq(List.of("first")), any())).thenReturn(new FCMSender.SendResult(1, 1, 0, List.of()));
+        when(fcm.sendToTokens(eq(List.of("second")), any())).thenReturn(
+                new FCMSender.SendResult(1, 0, 1, List.of()), new FCMSender.SendResult(1, 1, 0, List.of()));
+        var links = mock(NotificationLinkResolver.class);
+        when(links.resolveOrFallback(any())).thenReturn("/post/5");
+        var worker = new FollowerPostDeliveryService(jdbc, tx, new NotificationService(notifications, null, null, null),
+                links, mock(NotificationWsPublisher.class), devices, fcm, Clock.systemUTC());
+        jdbc.update("INSERT INTO user_follow(follower_id, following_id, created_at, updated_at) VALUES (12, 10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
+        tx.executeWithoutResult(status -> { worker.enqueue(4L, 10L, "rolled back"); status.setRollbackOnly(); });
+        tx.executeWithoutResult(status -> worker.enqueue(5L, 10L, "posted"));
+        verifyNoInteractions(devices, fcm);
+        for (int count = 0; count < 4; count++) assertThat(worker.processOne()).isTrue();
+        assertThat(worker.processOne()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE post_id = 5", Integer.class)).isOne();
+        assertThat(jdbc.update("UPDATE follower_post_deliveries SET available_at = ? WHERE post_id = 5",
+                LocalDateTime.now(Clock.systemUTC()).minusMinutes(1))).isOne();
+        assertThat(worker.processOne()).isTrue();
+        assertThat(worker.processOne()).isFalse();
+        verify(fcm).sendToTokens(eq(List.of("first")), any());
+        verify(fcm, times(2)).sendToTokens(eq(List.of("second")), any());
+        worker.stop();
+    }
+}

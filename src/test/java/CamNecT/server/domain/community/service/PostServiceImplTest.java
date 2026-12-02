@@ -23,7 +23,7 @@ import CamNecT.server.domain.community.repository.Posts.*;
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
-import CamNecT.server.domain.users.repository.UserFollowRepository;
+import CamNecT.server.global.notification.service.FollowerPostDeliveryService;
 import CamNecT.server.domain.users.repository.UserRepository;
 import CamNecT.server.global.common.auth.AccountAccessGuard;
 import CamNecT.server.global.common.exception.CustomException;
@@ -71,7 +71,7 @@ class PostServiceImplTest {
     @Mock PostAttachmentsRepository postAttachmentsRepository;
     @Mock TagRepository tagRepository;
     @Mock UserRepository userRepository;
-    @Mock UserFollowRepository followRepository;
+    @Mock FollowerPostDeliveryService followerDelivery;
     @Mock UploadTicketRepository uploadTicketRepository;
     @Mock PostAttachmentsService postAttachmentsService;
     @Mock CommunityPostAccessPolicy postAccessPolicy;
@@ -141,12 +141,11 @@ class PostServiceImplTest {
         when(accountAccessGuard.requireAccessibleForUpdate(1L)).thenReturn(author);
         when(boardsRepository.findByCode(BoardCode.INFO)).thenReturn(Optional.of(board));
         when(postsRepository.save(any(Posts.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(followRepository.findFollowerIdsByFollowingId(1L)).thenReturn(List.of());
 
         service.create(1L, request);
 
         verify(postsRepository).save(argThat(post -> !post.isAnonymous()));
-        verify(followRepository).findFollowerIdsByFollowingId(1L);
+        verify(followerDelivery).enqueue(null, 1L, "작성자님이 새 글을 게시했습니다.");
         verifyNoInteractions(eventPublisher);
     }
 

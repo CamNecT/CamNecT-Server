@@ -15,7 +15,7 @@ import CamNecT.server.domain.community.repository.Comments.AcceptedCommentsRepos
 import CamNecT.server.domain.community.repository.Comments.CommentLikesRepository;
 import CamNecT.server.domain.community.repository.Comments.CommentsRepository;
 import CamNecT.server.domain.community.repository.Posts.*;
-import CamNecT.server.domain.users.repository.UserFollowRepository;
+import CamNecT.server.global.notification.service.FollowerPostDeliveryService;
 import CamNecT.server.global.point.model.PointEvent;
 import CamNecT.server.global.point.service.PointService;
 import CamNecT.server.domain.users.model.UserRole;
@@ -78,7 +78,7 @@ public class PostServiceImpl implements PostService {
 
     private final TagRepository tagRepository;
     private final UserRepository userRepository;
-    private final UserFollowRepository followRepository;
+    private final FollowerPostDeliveryService followerDelivery;
     private final UploadTicketRepository uploadTicketRepository;
 
     private final PostAttachmentsService postAttachmentsService;
@@ -121,22 +121,7 @@ public class PostServiceImpl implements PostService {
 
         // 익명 게시글은 팔로워 알림만으로도 작성자가 역추적될 수 있으므로 발행하지 않는다.
         if (!saved.isAnonymous()) {
-            List<Long> followerIds = followRepository.findFollowerIdsByFollowingId(userId);
-
-            if (!followerIds.isEmpty()) {
-                String message = user.getName() + "님이 새 글을 게시했습니다.";
-
-                for (Long followerId : followerIds) {
-                    eventPublisher.publishEvent(SimpleNotifiableEvent.of(
-                            followerId,
-                            userId,
-                            NotificationType.FOLLOWING_POSTED,
-                            message,
-                            saved.getId(),
-                            null
-                    ));
-                }
-            }
+            followerDelivery.enqueue(saved.getId(), userId, user.getName() + "님이 새 글을 게시했습니다.");
         }
 
         return new CreatePostResponse(saved.getId());
