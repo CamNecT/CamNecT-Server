@@ -29,7 +29,7 @@ class GifticonPurchaseExportSchedulerTest {
                 .itemCount(1)
                 .build();
         var next = GifticonExportBatch.builder().id(31L).itemCount(1).build();
-        when(exportService.findLastUnbatchedId()).thenReturn(501L);
+        when(exportService.openExportWindow()).thenReturn(501L);
         when(exportService.exportRequestedPurchasesToXlsx(501L)).thenReturn(newBatch, next, null);
 
         new GifticonPurchaseExportScheduler(exportService, deliveryService).exportPurchases();
@@ -49,8 +49,9 @@ class GifticonPurchaseExportSchedulerTest {
         new GifticonPurchaseExportScheduler(exportService, deliveryService).retryDueBatches();
 
         InOrder order = inOrder(deliveryService, exportService);
+        order.verify(exportService).currentExportWindow();
         order.verify(deliveryService).findDueReadyBatchIds();
         order.verify(deliveryService).deliverBatch(10L);
-        verifyNoInteractions(exportService);
+        order.verifyNoMoreInteractions();
     }
 }

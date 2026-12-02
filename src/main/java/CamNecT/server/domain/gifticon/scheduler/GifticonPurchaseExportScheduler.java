@@ -19,7 +19,7 @@ public class GifticonPurchaseExportScheduler {
     @Scheduled(cron = "${app.gifticon.export-cron:0 10 3 * * *}")
     public void exportPurchases() {
         try {
-            Long throughId = exportService.findLastUnbatchedId();
+            Long throughId = exportService.openExportWindow();
             if (throughId == null) return;
             GifticonExportBatch batch;
             while ((batch = exportService.exportRequestedPurchasesToXlsx(throughId)) != null) {
@@ -34,6 +34,14 @@ public class GifticonPurchaseExportScheduler {
 
     @Scheduled(cron = "${app.gifticon.export-retry-cron:0 */10 * * * *}")
     public void retryDueBatches() {
+        try {
+            Long throughId = exportService.currentExportWindow();
+            if (throughId != null) {
+                exportService.exportRequestedPurchasesToXlsx(throughId);
+            }
+        } catch (RuntimeException e) {
+            log.error("[GifticonPurchaseExportScheduler] resume failed", e);
+        }
         deliveryService.reportStaleSubmissions();
         for (Long batchId : deliveryService.findDueReadyBatchIds()) {
             deliverSafely(batchId);

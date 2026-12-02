@@ -26,13 +26,26 @@ public class GifticonExportService {
     private final GifticonPurchaseRepository purchaseRepository;
     private final GifticonExportBatchRepository batchRepository;
     private final Clock clock;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Value("${app.gifticon.export-dir:/tmp/gifticon-exports}")
     private String exportDir;
 
+    @Transactional
+    public Long openExportWindow() {
+        Long throughId = purchaseRepository.findLastUnbatchedId();
+        if (throughId != null) {
+            jdbc.update("""
+                    INSERT INTO gifticon_export_window (id, through_id) VALUES (1, ?)
+                    ON DUPLICATE KEY UPDATE through_id = GREATEST(through_id, ?)
+                    """, throughId, throughId);
+        }
+        return throughId;
+    }
+
     @Transactional(readOnly = true)
-    public Long findLastUnbatchedId() {
-        return purchaseRepository.findLastUnbatchedId();
+    public Long currentExportWindow() {
+        return jdbc.queryForObject("SELECT MAX(through_id) FROM gifticon_export_window", Long.class);
     }
 
     @Transactional

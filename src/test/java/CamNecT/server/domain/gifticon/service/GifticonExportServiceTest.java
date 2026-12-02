@@ -50,7 +50,7 @@ class GifticonExportServiceTest {
         service = new GifticonExportService(
                 purchaseRepository,
                 batchRepository,
-                CLOCK
+                CLOCK, null
         );
         ReflectionTestUtils.setField(service, "exportDir", exportDir.toString());
     }
