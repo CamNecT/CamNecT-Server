@@ -100,10 +100,7 @@ public class GifticonService {
             throw new CustomException(ErrorCode.INTERNAL_ERROR, e);
         }
 
-        // 업스트림이 일시적으로 비었을 때 "전체 비활성화" 방지
-        if (vendorProducts == null || vendorProducts.isEmpty()) {
-            return;
-        }
+        // 검증된 공급자 응답에서 표시 상품이 없으면 기존 상품을 모두 판매 중지한다.
 
         List<GifticonProduct> existing = productRepository.findAll();
         Map<String, GifticonProduct> existingMap = existing.stream()

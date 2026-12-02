@@ -11,7 +11,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 
 @Component
@@ -49,7 +49,7 @@ public class GifticonVendorClientImpl implements GifticonVendorClient {
 
     @Override
     public List<GifticonProduct.VendorSnapshot> fetchProducts() {
-        if (baseUrl == null || baseUrl.isBlank()) return Collections.emptyList();
+        if (baseUrl == null || baseUrl.isBlank()) throw new CustomException(ErrorCode.INTERNAL_ERROR);
 
         String url = baseUrl + "/api/product/v1/productList";
 
@@ -74,14 +74,31 @@ public class GifticonVendorClientImpl implements GifticonVendorClient {
                 ProductListResponse.class
         );
 
-        ProductListResponse body = resp.getBody();
+        return visibleProducts(resp.getBody());
+    }
+
+    static List<GifticonProduct.VendorSnapshot> visibleProducts(ProductListResponse body) {
         if (body == null || body.result == null) {
             throw new CustomException(ErrorCode.INTERNAL_ERROR);
         }
         if (!"S0000".equals(body.result.returnCode)) {
             throw new CustomException(ErrorCode.INTERNAL_ERROR);
         }
-        if (body.productList == null) return Collections.emptyList();
+        if (body.productList == null || body.productList.isEmpty()) {
+            throw new CustomException(ErrorCode.INTERNAL_ERROR);
+        }
+        var codes = new HashSet<String>();
+        for (var row : body.productList) {
+            if (row == null || row.goodsId == null || row.goodsId.isBlank() || !codes.add(row.goodsId)
+                    || !("Y".equalsIgnoreCase(row.displayYN) || "N".equalsIgnoreCase(row.displayYN))) {
+                throw new CustomException(ErrorCode.INTERNAL_ERROR);
+            }
+            if ("Y".equalsIgnoreCase(row.displayYN) && (row.goodsName == null || row.goodsName.isBlank()
+                    || row.brand == null || row.brand.isBlank() || row.goodsImg == null
+                    || row.salePrice == null || row.salePrice < 1)) {
+                throw new CustomException(ErrorCode.INTERNAL_ERROR);
+            }
+        }
 
         return body.productList.stream()
                 .filter(i -> "Y".equalsIgnoreCase(i.displayYN))
