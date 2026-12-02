@@ -200,8 +200,11 @@ public class PresignEngine {
             throw new CustomException(StorageErrorCode.UPLOAD_TICKET_MISMATCHED_OBJECT);
         }
 
+        // A rolled-back attempt can finish its S3 cleanup after a retry has committed.
         String filename = lastSegment(tempKey);
-        String finalKey = buildKey(finalKeyPrefix, filename);
+        int dot = filename.lastIndexOf('.');
+        String extension = dot >= 0 ? filename.substring(dot) : "";
+        String finalKey = buildKey(finalKeyPrefix, UUID.randomUUID() + extension);
 
         // 2) temp -> final COPY (이 단계에서 temp는 아직 지우지 않음)
         if (!finalKey.equals(tempKey)) {

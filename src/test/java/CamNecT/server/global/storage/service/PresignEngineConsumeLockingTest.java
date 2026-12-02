@@ -16,6 +16,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.MetadataDirective;
@@ -25,6 +28,10 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -105,6 +112,54 @@ class PresignEngineConsumeLockingTest {
         assertThat(request.getValue().contentType()).isEqualTo("image/jpeg");
         assertThat(pending.getStorageKey()).isEqualTo(key);
         assertThat(pending.getStatus()).isEqualTo(UploadTicket.Status.USED);
+    }
+
+    @Test
+    void lateRollbackCleanupDoesNotDeleteTheCommittedRetry() throws Exception {
+        when(ticketRepository.findByStorageKeyForUpdate(TEMP_KEY)).thenAnswer(invocation ->
+                Optional.of(ticket(1L, UploadPurpose.REPORT_EVIDENCE, UploadTicket.Status.PENDING)));
+        stubHead("original");
+        Set<String> stored = ConcurrentHashMap.newKeySet();
+        stored.add(TEMP_KEY);
+        when(s3.copyObject(any(CopyObjectRequest.class))).thenAnswer(invocation -> {
+            CopyObjectRequest copy = invocation.getArgument(0);
+            stored.add(copy.destinationKey());
+            return null;
+        });
+        when(s3.deleteObject(any(DeleteObjectRequest.class))).thenAnswer(invocation -> {
+            DeleteObjectRequest delete = invocation.getArgument(0);
+            stored.remove(delete.key());
+            return null;
+        });
+
+        var rolledBack = consumeInTransaction();
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            // InnoDB releases its row lock before Spring invokes the first attempt's afterCompletion.
+            var retry = executor.submit(() -> {
+                var committed = consumeInTransaction();
+                committed.cleanup().afterCommit();
+                committed.cleanup().afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+                return committed.key();
+            }).get(5, TimeUnit.SECONDS);
+            rolledBack.cleanup().afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+
+            assertThat(retry).matches("camnect/reports/final/[0-9a-f-]{36}\\.jpg");
+            assertThat(stored).containsExactly(retry);
+        }
+    }
+
+    private record Attempt(String key, TransactionSynchronization cleanup) {}
+
+    private Attempt consumeInTransaction() {
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            String key = presignEngine.consume(1L, UploadPurpose.REPORT_EVIDENCE, UploadRefType.REPORT,
+                    10L, TEMP_KEY, "reports/final");
+            return new Attempt(key, TransactionSynchronizationManager.getSynchronizations().getFirst());
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
     }
 
     @Test
