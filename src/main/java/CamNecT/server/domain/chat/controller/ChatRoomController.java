@@ -82,7 +82,7 @@ public class ChatRoomController {
         return ApiResponse.success(chatService.getRoomPage(userId, type, cursorTime, cursorRoomId, limit));
     }
 
-    @Operation(summary = "채팅방 상세 조회 (입장)", description = "상대방 정보와 채팅 내역을 불러옵니다. firstUnreadMessageId는 입장 직전의 첫 미읽음 메시지 ID입니다. 같은 세션에서 방을 구독하는 동안 재조회해도 이 값을 유지합니다.")
+    @Operation(summary = "채팅방 상세 조회 (입장)", description = "상대방 정보와 채팅 내역을 불러옵니다. firstUnreadMessageId는 입장 직전의 첫 미읽음 메시지 ID입니다. 같은 세션에서 방을 구독하는 동안 재조회해도 이 값을 유지합니다. autoRead=false는 읽음 상태를 보존하며 클라이언트가 표시 후 읽음 확인을 보냅니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 잘못된 채팅방 ID 형식", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -93,9 +93,10 @@ public class ChatRoomController {
     })
     @GetMapping("/room/{roomId}")
     public ApiResponse<ChatRoomWithDetailDto> joinRoom(@Parameter(description = "채팅방 ID") @PathVariable @Positive Long roomId,
-                                                      @UserId Long userId, @Parameter(hidden = true) @SessionId String sessionId) {
+                                                      @UserId Long userId, @Parameter(hidden = true) @SessionId String sessionId,
+                                                      @RequestParam(defaultValue = "true") boolean autoRead) {
 
-        ChatRoomWithDetailDto response = roomEntryService.getRoomWithDetails(roomId, userId, sessionId);
+        ChatRoomWithDetailDto response = roomEntryService.getRoomWithDetails(roomId, userId, sessionId, autoRead);
 
         return ApiResponse.success(response);
     }

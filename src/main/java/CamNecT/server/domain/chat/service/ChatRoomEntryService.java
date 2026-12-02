@@ -25,9 +25,9 @@ public class ChatRoomEntryService {
         }
     }
 
-    public ChatRoomWithDetailDto getRoomWithDetails(Long roomId, Long userId, String loginSessionId) {
+    public ChatRoomWithDetailDto getRoomWithDetails(Long roomId, Long userId, String loginSessionId, boolean autoRead) {
         synchronized (entryLock(roomId, userId)) {
-            ChatRoomWithDetailDto details = chatService.getRoomWithDetails(roomId, userId);
+            ChatRoomWithDetailDto details = chatService.getRoomWithDetails(roomId, userId, autoRead);
             Long firstUnread = presenceService.firstUnreadForEntry(roomId, userId, loginSessionId,
                     details.getFirstUnreadMessageId());
             return details.withFirstUnreadMessageId(firstUnread);
