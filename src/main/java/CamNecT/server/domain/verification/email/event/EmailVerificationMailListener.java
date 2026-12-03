@@ -13,6 +13,6 @@ public class EmailVerificationMailListener {
 
     @EventListener
     public void on(EmailVerificationCodeIssuedEvent e) {
-        emailSender.sendEmailVerificationCode(e.email(), e.code(), e.expiresMinutes());
+        emailSender.sendEmailVerificationCode(e.email(), e.code(), e.expiresMinutes(), e.purpose());
     }
 }

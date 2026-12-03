@@ -2,6 +2,7 @@ package CamNecT.server.global.mail;
 
 import CamNecT.server.domain.verification.document.dto.AdminReviewDocumentVerificationRequest;
 import CamNecT.server.domain.verification.document.model.DocumentType;
+import CamNecT.server.domain.verification.email.model.EmailCodeVerifier.Purpose;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.VerificationErrorCode;
 import jakarta.mail.MessagingException;
@@ -24,11 +25,8 @@ public class SmtpEmailSender implements EmailSender {
     @Value("${spring.mail.username:}")
     private String from;
 
-    @Value("${app.auth.email-verification.mail.subject:CamNecT 이메일 인증 링크}")
-    private String subject;
-
     @Override
-    public void sendEmailVerificationCode(String toEmail, String code, long expiresMinutes) {
+    public void sendEmailVerificationCode(String toEmail, String code, long expiresMinutes, Purpose purpose) {
         try {
             var mimeMessage = mailSender.createMimeMessage();
 
@@ -41,23 +39,31 @@ public class SmtpEmailSender implements EmailSender {
             helper.setTo(toEmail);
 
             if (StringUtils.hasText(from)) {
-                helper.setFrom(from);
+                helper.setFrom(from, "캠넥트");
             }
 
-            helper.setSubject(subject);
+            String action = switch (purpose) {
+                case SIGNUP -> "회원가입";
+                case PASSWORD_RESET -> "비밀번호 재설정";
+            };
+            helper.setSubject("캠넥트 " + action + " 인증번호");
+            String instruction = "캠넥트 " + action + " 화면에 아래 인증번호를 입력해 주세요.";
+            String validity = "이 번호는 %d분간 유효합니다.".formatted(expiresMinutes);
+            String notice = "직접 요청하지 않았다면 이 메일을 무시해 주세요.";
 
             String text = """
-                CamNecT 이메일 인증번호입니다.
+                %s
 
-                인증번호: %s
+                %s
 
-                유효시간: %d분
-                """.formatted(code, expiresMinutes);
+                %s
+
+                %s
+                """.formatted(instruction, code, validity, notice);
 
             String html = """
                 <div style="font-family: Arial, sans-serif; line-height: 1.6;">
-                  <h2>이메일 인증번호</h2>
-                  <p>아래 <b>6자리 인증번호</b>를 사이트에 입력해 인증을 완료해 주세요.</p>
+                  <p>%s</p>
 
                   <div style="margin: 16px 0; padding: 14px; border: 1px solid #ddd; border-radius: 8px;">
                     <div style="font-size: 14px; color: #555;">인증번호</div>
@@ -65,16 +71,17 @@ public class SmtpEmailSender implements EmailSender {
                   </div>
 
                   <p style="font-size: 12px; color: #777;">
-                    유효시간: %d분
+                    %s
                   </p>
+                  <p>%s</p>
                 </div>
-                """.formatted(code, expiresMinutes);
+                """.formatted(instruction, code, validity, notice);
 
             // 보안상 code는 로그에 남기지 않는 편이 좋습니다.
             log.debug("[mail] sending verification code");
             helper.setText(text, html); //html 우선. html이 안되는 환경이면 text
             mailSender.send(mimeMessage);
-        } catch (MessagingException | MailException e) {
+        } catch (MessagingException | MailException | java.io.UnsupportedEncodingException e) {
             log.error("[mail] send failed. errorType={}", e.getClass().getSimpleName());
             throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED, e);
         }
