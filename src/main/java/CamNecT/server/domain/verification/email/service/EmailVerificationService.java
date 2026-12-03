@@ -266,10 +266,11 @@ public class EmailVerificationService {
     }
 
     private EmailVerificationCodeIssuedEvent claimDelivery(EmailVerificationToken token, LocalDateTime now) {
-        String code = verifier.deliveryCode(token.getCodeHash(), token.getActiveEmail(), purposeOf(token));
+        var purpose = purposeOf(token);
+        String code = verifier.deliveryCode(token.getCodeHash(), token.getActiveEmail(), purpose);
         token.claimDelivery(now);
         long remaining = Math.max(1, java.time.Duration.between(now, token.getExpiresAt()).toMinutes());
-        return new EmailVerificationCodeIssuedEvent(token.getId(), token.getDeliveryAttempts(), token.getEmail(), code, remaining);
+        return new EmailVerificationCodeIssuedEvent(token.getId(), token.getDeliveryAttempts(), token.getEmail(), code, remaining, purpose);
     }
 
     private EmailVerificationCodeIssuedEvent issueCodeUnlessCoolingDown(String email, Users tokenOwner) {
