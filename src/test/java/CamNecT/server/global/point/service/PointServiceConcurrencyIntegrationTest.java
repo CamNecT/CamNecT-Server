@@ -66,22 +66,43 @@ class PointServiceConcurrencyIntegrationTest {
     @Autowired PointWalletRepository walletRepository;
     @Autowired PointTransactionRepository transactionRepository;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Autowired CamNecT.server.domain.users.repository.UserRepository users;
     @Autowired CamNecT.server.domain.chat.repository.ChatRequestRepository requests;
 
     @Test
-    void concurrentNewRequestIdsForTheSameOpponentGrantOnlyOnce() throws Exception {
+    void concurrentCoffeeAcceptancesFromDifferentOpponentsGrantOncePerRecipient() throws Exception {
         runConcurrently(
                 () -> pointService.earnCoffeeChatAccepted(9_200_001L, 9_200_002L, 100L, 500),
-                () -> pointService.earnCoffeeChatAccepted(9_200_001L, 9_200_002L, 101L, 500)
+                () -> pointService.earnCoffeeChatAccepted(9_200_001L, 9_200_003L, 101L, 500)
         );
         assertThat(pointService.getBalance(9_200_001L)).isEqualTo(500);
         assertThat(transactionRepository.findAll()).hasSize(1);
         pointService.earnCoffeeChatAccepted(9_200_001L, 9_200_003L, 102L, 500);
         pointService.earnCoffeeChatAccepted(9_200_002L, 9_200_001L, 103L, 500);
-        assertThat(pointService.getBalance(9_200_001L)).isEqualTo(1000);
+        assertThat(pointService.getBalance(9_200_001L)).isEqualTo(500);
         assertThat(pointService.getBalance(9_200_002L)).isEqualTo(500);
+        assertThat(transactionRepository.findAll()).hasSize(2);
+    }
+
+    @Test
+    void seoulMidnightResetsDailyLimitAndPreservesLifetimeOpponentLimit() {
+        long recipient = 9_200_004L;
+        long first = 9_200_005L;
+        long second = 9_200_006L;
+        pointService.earnCoffeeChatAccepted(recipient, first, 200L, 500);
+        var seoul = java.time.ZoneId.of("Asia/Seoul");
+        long midnight = java.time.LocalDate.now(seoul).atStartOfDay(seoul).toEpochSecond();
+        jdbc.update("UPDATE point_transaction SET created_at = FROM_UNIXTIME(?) WHERE user_id = ?", midnight, recipient);
+        pointService.earnCoffeeChatAccepted(recipient, second, 201L, 500);
+        assertThat(pointService.getBalance(recipient)).isEqualTo(500);
+        jdbc.update("UPDATE point_transaction SET created_at = FROM_UNIXTIME(?) WHERE user_id = ?", midnight - 1, recipient);
+        pointService.earnCoffeeChatAccepted(recipient, first, 202L, 500);
+        assertThat(pointService.getBalance(recipient)).isEqualTo(500);
+        pointService.earnCoffeeChatAccepted(recipient, second, 203L, 500);
+        assertThat(pointService.getBalance(recipient)).isEqualTo(1000);
+        assertThat(transactionRepository.findAll()).hasSize(2);
     }
 
     @Test
@@ -97,6 +118,7 @@ class PointServiceConcurrencyIntegrationTest {
         try {
             pointService.earnPoint(first.getUserId(), 500, new PointEvent(PointSource.COFFEECHAT_ACCEPTANCE,
                     null, request.getId(), "COFFEECHAT_ACCEPTANCE:" + first.getUserId() + ":" + request.getId()));
+            pointService.earnCoffeeChatAccepted(first.getUserId(), 9_200_007L, request.getId() + 3, 500);
             pointService.earnCoffeeChatAccepted(first.getUserId(), second.getUserId(), request.getId() + 1, 500);
             assertThat(pointService.getBalance(first.getUserId())).isEqualTo(500);
             assertThat(transactionRepository.findAll()).hasSize(1);

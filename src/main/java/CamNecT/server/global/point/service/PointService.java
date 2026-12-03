@@ -17,10 +17,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.time.ZoneId;
+
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class PointService {
+
+    private static final ZoneId REWARD_ZONE = ZoneId.of("Asia/Seoul");
 
     private static final String ENSURE_WALLET_SQL = """
             INSERT INTO point_wallet (user_id, balance, version, created_at, updated_at)
@@ -76,7 +81,7 @@ public class PointService {
         findBalanceForUpdate(recipient);
     }
 
-    /** Once per recipient/opponent, including rewards paid before pair-based keys existed. */
+    /** At most once per recipient per Seoul day, and once per opponent across days. */
     @Transactional
     public void earnCoffeeChatAccepted(Long receiverId, Long opponentId, Long requestId, int amount) {
         earnAcceptanceOnce(receiverId, opponentId, requestId, amount, RequestType.COFFEE_CHAT);
@@ -94,6 +99,7 @@ public class PointService {
         }
         // Serialize the historical check and new grant on the recipient's wallet.
         lockRewardWallet(receiverId);
+        if (type == RequestType.COFFEE_CHAT && receivedCoffeeChatRewardToday(receiverId)) return;
         boolean previouslyRewarded = jdbcTemplate.query("""
                 SELECT pt.point_tx_id
                   FROM point_transaction pt
@@ -110,6 +116,25 @@ public class PointService {
         changePoint(receiverId, amount, TransactionType.EARN,
                 type == RequestType.COFFEE_CHAT ? PointEvent.coffeeChatAccepted(receiverId, opponentId, requestId)
                         : PointEvent.teamRecruitAccepted(receiverId, opponentId, requestId));
+    }
+
+    private boolean receivedCoffeeChatRewardToday(long recipient) {
+        // Use the ledger's database clock even if the JVM and database session use different zones.
+        long now = jdbcTemplate.queryForObject("SELECT UNIX_TIMESTAMP()", Long.class);
+        var day = Instant.ofEpochSecond(now).atZone(REWARD_ZONE).toLocalDate();
+        long dayStart = day.atStartOfDay(REWARD_ZONE).toEpochSecond();
+        long nextDayStart = day.plusDays(1).atStartOfDay(REWARD_ZONE).toEpochSecond();
+        return jdbcTemplate.query("""
+                SELECT pt.point_tx_id
+                  FROM point_transaction pt
+                 WHERE pt.user_id = ? AND pt.transaction_type = 'EARN'
+                   AND pt.source_type = 'COFFEECHAT_ACCEPTANCE'
+                   AND pt.created_at >= FROM_UNIXTIME(?) AND pt.created_at < FROM_UNIXTIME(?)
+                   AND (pt.event_key LIKE 'COFFEECHAT!_PAIR:%' ESCAPE '!'
+                        OR EXISTS (SELECT 1 FROM coffee_chat_request cr
+                                    WHERE cr.request_id = pt.request_id AND cr.request_type = 'COFFEE_CHAT'))
+                 LIMIT 1 FOR UPDATE
+                """, rows -> { return rows.next(); }, recipient, dayStart, nextDayStart);
     }
 
     @Transactional
