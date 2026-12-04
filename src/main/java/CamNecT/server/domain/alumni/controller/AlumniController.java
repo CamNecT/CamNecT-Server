@@ -1,6 +1,6 @@
 package CamNecT.server.domain.alumni.controller;
 
-import CamNecT.server.domain.alumni.dto.response.AlumniPreviewResponse;
+import CamNecT.server.domain.alumni.dto.response.AlumniSearchResponse;
 import CamNecT.server.domain.alumni.service.AlumniService;
 import CamNecT.server.global.common.auth.UserId;
 import CamNecT.server.global.common.response.ApiResponse;
@@ -17,7 +17,6 @@ import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Slice;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -37,7 +36,7 @@ public class AlumniController {
 
     @Operation(
             summary = "동문 목록 검색 및 조회",
-            description = "이름 또는 관심 태그를 필터로 사용하여 동문 목록을 조회합니다. 필터 값이 없으면 추천순 동문 목록을 반환합니다."
+            description = "totalAlumniCount는 필터 적용 전 전체 동문 수이고, totalElements는 이름과 선택한 태그를 모두 만족하는 동문 수입니다. 필터가 없으면 추천순으로 조회합니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
@@ -47,7 +46,7 @@ public class AlumniController {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "50000 동문·프로필·태그 조회 또는 내부 오류", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     @GetMapping
-    public ApiResponse<Slice<AlumniPreviewResponse>> searchAlumni(
+    public ApiResponse<AlumniSearchResponse> searchAlumni(
             @UserId Long userId,
             @RequestParam(required = false) @Size(max = 100) String name,
             @RequestParam(required = false) List<@Positive Long> tags,

@@ -6,11 +6,13 @@ import CamNecT.server.domain.users.model.QUserProfile;
 import CamNecT.server.domain.users.model.QUsers;
 import CamNecT.server.domain.users.model.QUserTagMap;
 import CamNecT.server.domain.users.model.UserStatus;
+import CamNecT.server.domain.users.model.Users;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.core.types.dsl.NumberExpression;
 import com.querydsl.core.types.dsl.NumberPath;
 import com.querydsl.jpa.JPAExpressions;
+import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -31,7 +33,6 @@ public class AlumniRepositoryImpl implements AlumniRepositoryCustom {
     public List<Long> findAlumniIdsByConditions(Long myId, String name, List<Long> tagIdList, Pageable pageable) {
 
         QUsers user = QUsers.users;
-        QUserProfile profile = QUserProfile.userProfile;
         QUserTagMap commonTagMap = new QUserTagMap("commonTagMap");
 
         List<Long> myTagIds = (myId != null) ? queryFactory
@@ -48,19 +49,10 @@ public class AlumniRepositoryImpl implements AlumniRepositoryCustom {
 
         NumberExpression<Long> commonTagCount = commonTagMap.tagId.count().coalesce(0L);
 
-        return queryFactory
+        return matchingAlumni(myId, name, tagIdList)
                 .select(user.userId)
-                .from(user)
-                .join(profile).on(profile.userId.eq(user.userId))
                 .leftJoin(commonTagMap).on(
                         commonTagMap.userId.eq(user.userId).and(joinCond)
-                )
-                .where(
-                        myId == null ? null : user.userId.ne(myId),
-                        user.status.eq(UserStatus.ACTIVE),
-                        user.username.notIn("admin", "camnect"),
-                        nameContains(name),
-                        hasAllTags(tagIdList, user.userId)
                 )
                 .groupBy(user.userId, user.createdAt)
                 .orderBy(
@@ -71,6 +63,25 @@ public class AlumniRepositoryImpl implements AlumniRepositoryCustom {
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize() + 1)
                 .fetch();
+    }
+
+    @Override
+    public long countAlumniByConditions(Long myId, String name, List<Long> tagIdList) {
+        return matchingAlumni(myId, name, tagIdList).select(QUsers.users.userId.count()).fetchOne();
+    }
+
+    private JPAQuery<Users> matchingAlumni(Long myId, String name, List<Long> tagIdList) {
+        QUsers user = QUsers.users;
+        QUserProfile profile = QUserProfile.userProfile;
+        return queryFactory.selectFrom(user)
+                .join(profile).on(profile.userId.eq(user.userId))
+                .where(
+                        myId == null ? null : user.userId.ne(myId),
+                        user.status.eq(UserStatus.ACTIVE),
+                        user.username.notIn("admin", "camnect"),
+                        nameContains(name),
+                        hasAllTags(tagIdList, user.userId)
+                );
     }
 
     /**
