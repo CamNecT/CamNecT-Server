@@ -65,7 +65,7 @@ public class AlumniService {
         }
 
         if (targetIds.isEmpty()) {
-            return new AlumniSearchResponse(List.of(), pageable, filteredCount, totalAlumniCount);
+            return new AlumniSearchResponse(List.of(), pageable, false, filteredCount, totalAlumniCount);
         }
 
         // 2. Profile 조회
@@ -113,7 +113,7 @@ public class AlumniService {
                 .filter(Objects::nonNull)
                 .toList();
 
-        return new AlumniSearchResponse(content, pageable, filteredCount, totalAlumniCount);
+        return new AlumniSearchResponse(content, pageable, hasNext, filteredCount, totalAlumniCount);
     }
 
     @Transactional(readOnly = true)

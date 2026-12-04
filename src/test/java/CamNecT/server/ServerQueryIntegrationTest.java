@@ -294,8 +294,9 @@ class ServerQueryIntegrationTest {
         assertThat(last.getTotalElements()).isEqualTo(size + 1);
         assertThat(last.hasNext()).isFalse();
 
-        var beyond = alumni.searchAlumni(viewerId, searchName, List.of(), PageRequest.of(2, size));
+        var beyond = alumni.searchAlumni(viewerId, searchName, List.of(), PageRequest.of(Integer.MAX_VALUE, 1));
         assertThat(beyond.getContent()).isEmpty();
+        assertThat(beyond.isLast()).isTrue();
         assertThat(beyond.getTotalElements()).isEqualTo(size + 1);
     }
 
