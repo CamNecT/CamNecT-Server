@@ -18,7 +18,13 @@ public interface GifticonProductRepository extends JpaRepository<GifticonProduct
     @Query("select p from GifticonProduct p where p.id = :id")
     Optional<GifticonProduct> findForPurchase(@Param("id") Long id);
 
-    List<GifticonProduct> findAllByIsActiveTrueOrderBySortScoreDescIdDesc();
+    @Query("""
+            select p from GifticonProduct p where p.isActive = true
+            order by case when p.pricePoints <= 10000 then 0
+                          when p.pricePoints < 20000 then 1 else 2 end,
+                     p.sortScore desc, p.id desc
+            """)
+    List<GifticonProduct> findActiveInPopularOrder();
 
     List<GifticonProduct> findAllByIsActiveTrueOrderByPricePointsAscIdDesc();
 
