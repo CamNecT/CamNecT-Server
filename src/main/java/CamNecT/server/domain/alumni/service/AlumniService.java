@@ -4,6 +4,7 @@ import CamNecT.server.global.tag.model.TagIds;
 import CamNecT.server.domain.alumni.dto.AlumniHomeResponse;
 import CamNecT.server.domain.alumni.dto.ProfileCardDto;
 import CamNecT.server.domain.alumni.dto.response.AlumniPreviewResponse;
+import CamNecT.server.domain.alumni.dto.response.AlumniSearchResponse;
 import CamNecT.server.domain.alumni.dto.UserProfileDto;
 import CamNecT.server.domain.alumni.repository.AlumniRepository;
 import CamNecT.server.domain.chat.model.ChatRequest;
@@ -22,8 +23,6 @@ import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Slice;
-import org.springframework.data.domain.SliceImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -47,19 +46,26 @@ public class AlumniService {
     private final PublicUrlIssuer publicUrlIssuer;
 
     @Transactional(readOnly = true)
-    public Slice<AlumniPreviewResponse> searchAlumni(Long userId, String name, List<Long> tagIdList, Pageable pageable) {
+    public AlumniSearchResponse searchAlumni(Long userId, String name, List<Long> tagIdList, Pageable pageable) {
         requireAuthenticatedUser(userId);
         List<Long> normalizedTagIds = TagIds.distinctCanonicalIds(tagIdList);
         // 1. ID 페이징 조회
         List<Long> targetIds = alumniRepository.findAlumniIdsByConditions(userId, name, normalizedTagIds, pageable);
 
         boolean hasNext = targetIds.size() > pageable.getPageSize();
+        boolean beyondLastPage = targetIds.isEmpty() && pageable.getOffset() > 0;
+        long filteredCount = hasNext || beyondLastPage
+                ? alumniRepository.countAlumniByConditions(userId, name, normalizedTagIds)
+                : pageable.getOffset() + targetIds.size();
+        long totalAlumniCount = StringUtils.hasText(name) || !normalizedTagIds.isEmpty()
+                ? alumniRepository.countAlumniByConditions(userId, null, List.of())
+                : filteredCount;
         if (hasNext) {
             targetIds = targetIds.subList(0, pageable.getPageSize());
         }
 
         if (targetIds.isEmpty()) {
-            return new SliceImpl<>(List.of(), pageable, false);
+            return new AlumniSearchResponse(List.of(), pageable, filteredCount, totalAlumniCount);
         }
 
         // 2. Profile 조회
@@ -107,7 +113,7 @@ public class AlumniService {
                 .filter(Objects::nonNull)
                 .toList();
 
-        return new SliceImpl<>(content, pageable, hasNext);
+        return new AlumniSearchResponse(content, pageable, filteredCount, totalAlumniCount);
     }
 
     @Transactional(readOnly = true)

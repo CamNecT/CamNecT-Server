@@ -27,6 +27,12 @@ import CamNecT.server.domain.report.repository.ReportCaseRepository;
 import CamNecT.server.domain.users.model.Users;
 import CamNecT.server.domain.users.model.UserProfile;
 import CamNecT.server.domain.users.model.UserStatus;
+import CamNecT.server.domain.users.model.UserTagMap;
+import CamNecT.server.global.common.response.ApiResponse;
+import CamNecT.server.global.tag.model.Tag;
+import CamNecT.server.global.tag.model.TagCategory;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.hibernate.BaseSessionEventListener;
 import org.hibernate.Session;
@@ -72,6 +78,7 @@ class ServerQueryIntegrationTest {
     @Autowired BoardsRepository boards;
     @Autowired ReportCaseRepository reports;
     @Autowired AlumniService alumni;
+    @Autowired ObjectMapper json;
     @Autowired ActivityService activities;
     @Autowired RecruitmentService recruitmentDetails;
     @Autowired PostService posts;
@@ -265,7 +272,7 @@ class ServerQueryIntegrationTest {
         var viewer = user("조회자");
         viewer.changeStatus(UserStatus.ACTIVE);
         String searchName = "동문-" + UUID.randomUUID();
-        for (int i = 0; i < size; i++) {
+        for (int i = 0; i <= size; i++) {
             var alumnus = user(searchName + "-" + i);
             alumnus.changeStatus(UserStatus.ACTIVE);
             em.persist(UserProfile.builder().user(alumnus).build());
@@ -278,7 +285,62 @@ class ServerQueryIntegrationTest {
         em.unwrap(Session.class).addEventListeners(statements);
         var results = alumni.searchAlumni(viewerId, searchName, List.of(), PageRequest.of(0, size));
         assertThat(results.getContent()).hasSize(size);
-        assertThat(statements.prepared).isLessThanOrEqualTo(7);
+        assertThat(results.getTotalElements()).isEqualTo(size + 1);
+        assertThat(results.hasNext()).isTrue();
+        assertThat(statements.prepared).isLessThanOrEqualTo(8);
+
+        var last = alumni.searchAlumni(viewerId, searchName, List.of(), PageRequest.of(1, size));
+        assertThat(last.getContent()).hasSize(1);
+        assertThat(last.getTotalElements()).isEqualTo(size + 1);
+        assertThat(last.hasNext()).isFalse();
+
+        var beyond = alumni.searchAlumni(viewerId, searchName, List.of(), PageRequest.of(2, size));
+        assertThat(beyond.getContent()).isEmpty();
+        assertThat(beyond.getTotalElements()).isEqualTo(size + 1);
+    }
+
+    @Test
+    void alumniCountStaysConstantWhenTagsNarrowTheSearch() {
+        var viewer = user("조회자");
+        viewer.changeStatus(UserStatus.ACTIVE);
+        var page = PageRequest.of(0, 1);
+        long baseline = alumni.searchAlumni(viewer.getUserId(), null, List.of(), page).getTotalAlumniCount();
+        var category = TagCategory.builder().code("alumni-test").name("동문 검색").build();
+        em.persist(category);
+        var first = Tag.builder().category(category).name("첫째").build();
+        var second = Tag.builder().category(category).name("둘째").build();
+        em.persist(first);
+        em.persist(second);
+        createAlumnus("첫째만", first);
+        createAlumnus("둘 다", first, second);
+        createAlumnus("태그 없음");
+        var all = alumni.searchAlumni(viewer.getUserId(), null, List.of(), page);
+        assertThat(all.getTotalElements()).isEqualTo(baseline + 3);
+        assertThat(all.getTotalAlumniCount()).isEqualTo(all.getTotalElements());
+
+        var single = alumni.searchAlumni(viewer.getUserId(), null, List.of(first.getId()), page);
+        assertThat(single.getTotalElements()).isEqualTo(2);
+        assertThat(single.getTotalAlumniCount()).isEqualTo(all.getTotalElements());
+
+        var both = List.of(first.getId(), second.getId());
+        var intersection = alumni.searchAlumni(viewer.getUserId(), null, both, page);
+        JsonNode response = json.valueToTree(ApiResponse.success(intersection));
+        assertThat(response.at("/data/content").size()).isOne();
+        assertThat(response.at("/data/totalElements").longValue()).isOne();
+        assertThat(response.at("/data/totalAlumniCount").longValue()).isEqualTo(baseline + 3);
+
+        var empty = alumni.searchAlumni(viewer.getUserId(), "첫째만", both, page);
+        assertThat(empty.getTotalElements()).isZero();
+        assertThat(empty.getTotalAlumniCount()).isEqualTo(all.getTotalElements());
+    }
+
+    private void createAlumnus(String name, Tag... tags) {
+        var member = user(name);
+        member.changeStatus(UserStatus.ACTIVE);
+        em.persist(UserProfile.builder().user(member).build());
+        for (Tag tag : tags) {
+            em.persist(UserTagMap.builder().userId(member.getUserId()).tagId(tag.getId()).build());
+        }
     }
 
     @ParameterizedTest

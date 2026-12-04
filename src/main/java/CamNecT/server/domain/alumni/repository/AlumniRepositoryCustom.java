@@ -16,4 +16,6 @@ public interface AlumniRepositoryCustom {
      */
     List<Long> findAlumniIdsByConditions(Long myId, String name,
                                          List<Long> tagIdList, Pageable pageable);
+
+    long countAlumniByConditions(Long myId, String name, List<Long> tagIdList);
 }
