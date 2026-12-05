@@ -40,7 +40,7 @@ class InitialSetupIntegrationTest {
 
     @Test
     @Transactional
-    void activeUserCompletesOnboardingThenGoesHomeWithoutAnotherVerificationNotice() throws Exception {
+    void activeUserWhoLeavesAfterOnboardingStillGetsTheVerificationNotice() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String username = "setup-" + suffix;
         String password = "password1";
@@ -77,16 +77,16 @@ class InitialSetupIntegrationTest {
         assertThat(userProfileRepository.findByUserId(user.getUserId()).orElseThrow().isInitialSetupCompleted())
                 .isTrue();
         assertThat(userProfileRepository.findByUserId(user.getUserId()).orElseThrow().isVerificationCompleteNotified())
-                .isTrue();
+                .isFalse();
 
         login(username, password)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.nextStep").value("HOME"));
+                .andExpect(jsonPath("$.nextStep").value("VERIFICATION_COMPLETE"));
 
         login(username, password)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
-                .andExpect(jsonPath("$.nextStep").value("HOME"));
+                .andExpect(jsonPath("$.nextStep").value("VERIFICATION_COMPLETE"));
     }
 
     private org.springframework.test.web.servlet.ResultActions login(String username, String password) throws Exception {

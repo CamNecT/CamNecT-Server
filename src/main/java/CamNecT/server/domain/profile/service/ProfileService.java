@@ -39,6 +39,7 @@ import CamNecT.server.global.storage.dto.response.PresignUploadResponse;
 import CamNecT.server.global.storage.model.UploadPurpose;
 import CamNecT.server.global.storage.model.UploadRefType;
 import CamNecT.server.global.storage.service.PresignEngine;
+import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import CamNecT.server.global.tag.repository.TagRepository;
 import lombok.RequiredArgsConstructor;
@@ -80,6 +81,7 @@ public class ProfileService {
     private final EducationRepository educationRepository;
     private final TagRepository tagRepository;
     private final PresignEngine presignEngine;
+    private final UploadTicketRepository uploadTickets;
     private final PublicUrlIssuer publicUrlIssuer;
     private final GlobalPresignMethods globalPresignMethods;
     private final PointService pointService;
@@ -216,9 +218,6 @@ public class ProfileService {
         // A retry after a lost response must not clear tags or consume an image
         // ticket twice. Later profile edits use the dedicated profile endpoints.
         if (userProfile.isInitialSetupCompleted()) {
-            if (user.getStatus() == UserStatus.ACTIVE) {
-                userProfile.markVerificationCompleteNotified();
-            }
             return new ProfileStatusResponse(user.getStatus());
         }
 
@@ -262,11 +261,6 @@ public class ProfileService {
 
         userProfile.updateOnboardingProfile(bio, finalProfileImageKey);
         userProfile.completeInitialSetup();
-        // FE displays verification completion when onboarding returns ACTIVE,
-        // including retries. Do not issue the same notice on the next login.
-        if (user.getStatus() == UserStatus.ACTIVE) {
-            userProfile.markVerificationCompleteNotified();
-        }
 
         return new ProfileStatusResponse(user.getStatus());
     }
@@ -314,6 +308,9 @@ public class ProfileService {
         if (req.size() > maxBytes) throw new CustomException(StorageErrorCode.FILE_TOO_LARGE);
 
         String keyPrefix = "profile/user-" + userId + "/images";
+        if (userProfileRepository.existsByUserIdAndInitialSetupCompletedFalse(userId)) {
+            uploadTickets.expirePendingForReplacement(userId, UploadPurpose.PROFILE_IMAGE);
+        }
         return presignEngine.issueUpload(
                 userId,
                 UploadPurpose.PROFILE_IMAGE,

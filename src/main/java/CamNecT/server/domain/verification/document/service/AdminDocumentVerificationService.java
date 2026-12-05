@@ -23,6 +23,7 @@ import CamNecT.server.global.common.response.errorcode.bydomains.VerificationErr
 import CamNecT.server.global.storage.dto.response.PresignDownloadResponse;
 import CamNecT.server.global.storage.service.PresignEngine;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -36,6 +37,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class AdminDocumentVerificationService {
     @Value("${app.point.reward.sign-up:300}")
@@ -136,10 +138,7 @@ public class AdminDocumentVerificationService {
             user.changeStatus(UserStatus.ACTIVE);
 
             eventPublisher.publishEvent(new DocumentVerificationReviewedEvent(
-                    user.getEmail(),
-                    s.getDocType(),
-                    AdminReviewDocumentVerificationRequest.Decision.APPROVE,
-                    null
+                    s.getId(), user.getEmail(), req.decision()
             ));
 
             Long receiverId = user.getUserId();
@@ -158,10 +157,7 @@ public class AdminDocumentVerificationService {
         s.reject(adminId, reason);
 
         eventPublisher.publishEvent(new DocumentVerificationReviewedEvent(
-                user.getEmail(),
-                s.getDocType(),
-                AdminReviewDocumentVerificationRequest.Decision.REJECT,
-                reason
+                s.getId(), user.getEmail(), req.decision()
         ));
     }
 
@@ -171,8 +167,11 @@ public class AdminDocumentVerificationService {
         DocumentVerificationSubmission s = submissionRepo.findById(submissionId)
                 .orElseThrow(() -> new CustomException(VerificationErrorCode.SUBMISSION_NOT_FOUND));
 
-        if (usersRepository.findStatusByUserId(s.getUserId()).filter(status -> status != UserStatus.WITHDRAWN).isEmpty()
-                || !StringUtils.hasText(s.getStorageKey())) {
+        var ownerStatus = usersRepository.findStatusByUserId(s.getUserId());
+        boolean hasStorageKey = StringUtils.hasText(s.getStorageKey());
+        if (ownerStatus.isEmpty() || ownerStatus.get() == UserStatus.WITHDRAWN || !hasStorageKey) {
+            log.info("Verification download unavailable: submissionId={} ownerStatus={} hasStorageKey={}",
+                    submissionId, ownerStatus.map(UserStatus::name).orElse("MISSING"), hasStorageKey);
             throw new CustomException(VerificationErrorCode.FILE_NOT_FOUND);
         }
 

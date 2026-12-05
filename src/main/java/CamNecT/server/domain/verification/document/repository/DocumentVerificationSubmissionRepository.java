@@ -1,6 +1,7 @@
 package CamNecT.server.domain.verification.document.repository;
 
 import CamNecT.server.domain.verification.document.model.DocumentVerificationSubmission;
+import CamNecT.server.domain.verification.document.model.DocumentType;
 import CamNecT.server.domain.verification.document.model.VerificationStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,6 +17,21 @@ import java.util.Optional;
 
 public interface DocumentVerificationSubmissionRepository extends JpaRepository<DocumentVerificationSubmission, Long> {
 
+    interface ReviewMailContent {
+        String getEmail();
+        DocumentType getDocType();
+        String getReason();
+    }
+
+    @Query("""
+            select u.email as email, s.docType as docType, s.rejectReason as reason
+            from DocumentVerificationSubmission s join Users u on u.userId = s.userId
+            where s.id = :id and s.status = :status
+              and u.status <> CamNecT.server.domain.users.model.UserStatus.WITHDRAWN
+              and not exists (select newer.id from DocumentVerificationSubmission newer
+                              where newer.userId = s.userId and newer.id > s.id)
+            """)
+    Optional<ReviewMailContent> findCurrentReviewMail(long id, VerificationStatus status);
 
     @Modifying
     @Query("update DocumentVerificationSubmission s set s.submittedStudentNo = null where s.userId = :userId and s.submittedStudentNo is not null")

@@ -4,6 +4,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import org.springframework.test.util.ReflectionTestUtils;
 import CamNecT.server.global.point.model.PointEvent;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import CamNecT.server.domain.profile.components.majors.model.Majors;
 import CamNecT.server.domain.users.model.UserProfile;
@@ -19,6 +20,7 @@ import CamNecT.server.domain.verification.document.model.DocumentVerificationSub
 import CamNecT.server.domain.verification.document.model.VerificationStatus;
 import CamNecT.server.domain.verification.document.repository.DocumentVerificationSubmissionRepository;
 import CamNecT.server.global.common.exception.CustomException;
+import CamNecT.server.global.common.response.errorcode.bydomains.VerificationErrorCode;
 import CamNecT.server.global.common.response.errorcode.bydomains.VerificationErrorCode;
 import CamNecT.server.global.point.service.PointService;
 import CamNecT.server.global.storage.service.PresignEngine;
@@ -74,13 +76,15 @@ class AdminDocumentVerificationLockingTest {
         else verify(points).earnPoint(1L, 300, PointEvent.signup(1L));
     }
 
-    @Test
-    void withdrawnOwnersDocumentIsUnavailableForDownload() {
+    @ParameterizedTest
+    @CsvSource({"WITHDRAWN,verification/file", ",verification/file", "ADMIN_PENDING,' '"})
+    void unavailableDownloadReturnsTheSamePublicError(UserStatus ownerStatus, String storageKey) {
         var submission = DocumentVerificationSubmission.builder()
-                .id(10L).userId(1L).storageKey("verification/file").build();
+                .id(10L).userId(1L).storageKey(storageKey).build();
         when(submissionRepository.findById(10L)).thenReturn(Optional.of(submission));
-        when(userRepository.findStatusByUserId(1L)).thenReturn(Optional.of(UserStatus.WITHDRAWN));
-        assertThrows(CustomException.class, () -> service.downloadUrl(10L));
+        when(userRepository.findStatusByUserId(1L)).thenReturn(Optional.ofNullable(ownerStatus));
+        var error = assertThrows(CustomException.class, () -> service.downloadUrl(10L));
+        assertThat(error.getErrorCode()).isEqualTo(VerificationErrorCode.FILE_NOT_FOUND);
     }
 
     @Test
