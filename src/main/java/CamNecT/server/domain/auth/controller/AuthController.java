@@ -59,7 +59,7 @@ public class AuthController {
 
     @Operation(
             summary = "로그인",
-            description = "아이디/비밀번호로 로그인합니다. ADMIN_PENDING은 accessToken 필드에 가입용 VERIFICATION 토큰을 받고 refreshToken은 null입니다. ACTIVE는 Redis 세션의 access/refresh token을 받습니다. 서류 제출 후 온보딩 미완료 시 ONBOARDING_REQUIRED, 온보딩 완료 후 심사 중이면 DOCUMENT_REVIEW_WAITING, 승인 및 온보딩 완료 후 최초 로그인은 VERIFICATION_COMPLETE, 이후는 HOME입니다."
+            description = "아이디/비밀번호로 로그인합니다. ADMIN_PENDING은 accessToken 필드에 가입용 VERIFICATION 토큰을 받고 refreshToken은 null입니다. ACTIVE는 Redis 세션의 access/refresh token을 받습니다. 서류 제출 후 온보딩 미완료 시 ONBOARDING_REQUIRED, 온보딩 완료 후 심사 중이면 DOCUMENT_REVIEW_WAITING입니다. 승인과 온보딩을 마친 사용자는 승인 정보를 조회할 때까지 VERIFICATION_COMPLETE, 이후에는 HOME을 받습니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "로그인 성공", useReturnTypeSchema = true),
@@ -136,7 +136,7 @@ public class AuthController {
 
     @Operation(
             summary = "온보딩 정보 등록",
-            description = "ADMIN_PENDING 또는 ACTIVE 사용자의 선택 프로필 정보를 저장하고 온보딩을 완료합니다. 가입용 tempToken 또는 유효한 Access Token으로 호출합니다. profileImageKey, bio, tagIds는 모두 선택값이며 빈 JSON 객체로 건너뛸 수 있습니다. 관리자 승인 상태는 변경하지 않으며 완료 후 재요청은 저장된 프로필을 보존합니다. ACTIVE 성공 응답에서는 FE가 인증 완료 화면을 표시하므로 안내 완료도 기록하고 다음 로그인부터 HOME을 반환합니다. ADMIN_PENDING 완료는 심사 대기를 유지하고 승인 후 첫 로그인에 VERIFICATION_COMPLETE를 한 번 반환합니다."
+            description = "ADMIN_PENDING 또는 ACTIVE 사용자의 선택 프로필 정보를 저장하고 온보딩을 완료합니다. 가입용 tempToken 또는 유효한 Access Token으로 호출합니다. profileImageKey, bio, tagIds는 모두 선택값이며 빈 JSON 객체로 건너뛸 수 있습니다. 재요청하면 기존 프로필을 보존합니다. ACTIVE 응답을 받은 임시 세션은 다시 로그인한 뒤 승인 정보를 조회할 수 있습니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "생성 성공", useReturnTypeSchema = true),
@@ -179,7 +179,7 @@ public class AuthController {
         loginService.logout(loginUserId, sessionId, req == null ? null : req.deviceId());
     }
 
-    @Operation(summary = "인증 완료 화면 정보 조회", description = "온보딩을 마친 ACTIVE 사용자의 이름/학번/학교/학과를 반환합니다. 로그인에서 VERIFICATION_COMPLETE가 이미 반환되어도 조회·재시도할 수 있으며 조회는 가입 상태를 변경하지 않습니다.")
+    @Operation(summary = "인증 완료 화면 정보 조회", description = "온보딩을 마친 ACTIVE 사용자의 이름, 학번, 학교, 학과를 반환합니다. 네 값이 모두 있으면 안내 완료로 기록하고 이후 로그인은 HOME을 반환합니다. 반복 조회할 수 있습니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "인증 완료 화면 정보 조회 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "40100 JWT 만료·서명 오류 / 41102 Bearer 형식 오류 / 41103 폐기된 세션 / 41104 토큰 누락 / 41106 Access Token이 아님", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

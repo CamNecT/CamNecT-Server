@@ -18,6 +18,7 @@ import CamNecT.server.global.common.auth.AccountAccessGuard;
 import CamNecT.server.global.point.service.PointService;
 import CamNecT.server.global.storage.service.GlobalPresignMethods;
 import CamNecT.server.global.storage.service.PresignEngine;
+import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import CamNecT.server.global.tag.repository.TagRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,6 +68,7 @@ class ProfileOnboardingStateTest {
                 educationRepository,
                 tagRepository,
                 presignEngine,
+                mock(UploadTicketRepository.class),
                 publicUrlIssuer,
                 globalPresignMethods,
                 pointService
@@ -88,7 +90,7 @@ class ProfileOnboardingStateTest {
         assertThat(response.status()).isEqualTo(UserStatus.ACTIVE);
         assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
         assertThat(profile.isInitialSetupCompleted()).isTrue();
-        assertThat(profile.isVerificationCompleteNotified()).isTrue();
+        assertThat(profile.isVerificationCompleteNotified()).isFalse();
     }
 
     @Test
@@ -121,7 +123,7 @@ class ProfileOnboardingStateTest {
                 1L, new UpdateOnboardingRequest("already-consumed-ticket", "replacement", List.of(999L)));
 
         assertThat(response.status()).isEqualTo(status);
-        assertThat(profile.isVerificationCompleteNotified()).isEqualTo(status == UserStatus.ACTIVE);
+        assertThat(profile.isVerificationCompleteNotified()).isFalse();
         assertThat(profile.getBio()).isEqualTo("saved bio");
         assertThat(profile.getProfileImageKey()).isEqualTo("saved-image");
         verifyNoInteractions(userTagMapRepository, tagRepository, presignEngine);

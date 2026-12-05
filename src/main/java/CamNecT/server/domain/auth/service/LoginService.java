@@ -38,6 +38,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.UUID;
 import java.util.Set;
@@ -112,19 +113,12 @@ public class LoginService {
             );
         }
 
-        LoginResponse response = issueTokenLoginResponse(user, nextStep);
-        if (nextStep == LoginNextStep.VERIFICATION_COMPLETE) {
-            // login holds the user lock: concurrent logins cannot both issue
-            // this nextStep. Only mark it after session creation succeeds.
-            userProfileRepository.findByUserId(user.getUserId()).orElseThrow(
-                    () -> new CustomException(UserErrorCode.USER_PROFILE_NOT_FOUND)
-            ).markVerificationCompleteNotified();
-        }
-        return response;
+        return issueTokenLoginResponse(user, nextStep);
     }
 
+    @Transactional
     public VerificationCompleteResponse getVerificationCompleteInfo(Long userId) {
-        Users user = userRepository.findByUserId(userId)
+        Users user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new CustomException(AuthErrorCode.INVALID_TOKEN));
         UserProfile profile = userProfileRepository.findByUserId(userId)
                 .orElseThrow(() -> new CustomException(UserErrorCode.USER_PROFILE_NOT_FOUND));
@@ -139,6 +133,10 @@ public class LoginService {
                 ? null
                 : majorRepository.findNameKorById(profile.getMajorId()).orElse(null);
 
+        if (StringUtils.hasText(user.getName()) && StringUtils.hasText(profile.getStudentNo())
+                && StringUtils.hasText(institutionName) && StringUtils.hasText(majorName)) {
+            profile.markVerificationCompleteNotified();
+        }
         return new VerificationCompleteResponse(
                 user.getName(),
                 profile.getStudentNo(),

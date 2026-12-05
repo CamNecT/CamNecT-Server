@@ -21,6 +21,7 @@ import CamNecT.server.domain.verification.document.service.DocumentVerificationS
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.VerificationErrorCode;
 import CamNecT.server.global.mail.EmailSender;
+import CamNecT.server.global.storage.dto.request.PresignUploadRequest;
 import CamNecT.server.global.storage.model.UploadTicket;
 import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import CamNecT.server.global.storage.service.FileStorage;
@@ -68,8 +69,14 @@ import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.function.Supplier;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.web.client.RestClient;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -81,7 +88,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -95,6 +102,7 @@ class SignupTokenFlowIntegrationTest {
             "{\"contentType\":\"image/png\",\"size\":100,\"originalFilename\":\"profile.png\"}";
 
     @Autowired MockMvc mockMvc;
+    @LocalServerPort int port;
     @Autowired EntityManager entityManager;
     @Autowired ObjectMapper objectMapper;
     @Autowired UserRepository users;
@@ -155,8 +163,8 @@ class SignupTokenFlowIntegrationTest {
         assertThat(jwtUtil.getTokenType(accessToken)).isEqualTo(TokenType.ACCESS);
         assertThat(jwtUtil.getTokenType(approvedLogin.path("refreshToken").asText())).isEqualTo(TokenType.REFRESH);
 
-        // The notification was issued by login; the subsequent GET and its retry
-        // must remain readable and must never revert onboarding.
+        // A second login before the screen opens must still point to the notice.
+        accessToken = login(user, "VERIFICATION_COMPLETE").required("accessToken").asText();
         for (int i = 0; i < 2; i++) {
             mockMvc.perform(get("/api/auth/verification-complete").header("Authorization", bearer(accessToken)))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("verified user"))
@@ -182,8 +190,7 @@ class SignupTokenFlowIntegrationTest {
         assertThat(profiles.findByUserId(user.getUserId()).orElseThrow().getBio())
                 .isEqualTo("saved before leaving signup");
 
-        // SchoolCompletion reads these details with the existing ACCESS token
-        // after the ACTIVE onboarding response has consumed the notice.
+        // The completion screen can also be opened directly with a formal session.
         mockMvc.perform(get("/api/auth/verification-complete")
                         .header("Authorization", bearer(login.path("accessToken").asText())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("verified user"))
@@ -201,7 +208,7 @@ class SignupTokenFlowIntegrationTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void activeOnboardingCommitsInlineNoticeAndNextLoginGoesHome(boolean useAccessToken) throws Exception {
+    void onboardingWithEitherTokenKeepsNoticePendingWhenSchoolDetailsAreMissing(boolean useAccessToken) throws Exception {
         Users user = user(UserStatus.ACTIVE);
         JsonNode before = login(user, "ONBOARDING_REQUIRED");
         login(user, "ONBOARDING_REQUIRED");
@@ -215,9 +222,11 @@ class SignupTokenFlowIntegrationTest {
 
         UserProfile completed = profiles.findByUserId(user.getUserId()).orElseThrow();
         assertThat(completed.isInitialSetupCompleted()).isTrue();
-        assertThat(completed.isVerificationCompleteNotified()).isTrue();
-        login(user, "HOME");
-        login(user, "HOME");
+        assertThat(completed.isVerificationCompleteNotified()).isFalse();
+        String access = login(user, "VERIFICATION_COMPLETE").required("accessToken").asText();
+        mockMvc.perform(get("/api/auth/verification-complete").header("Authorization", bearer(access)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.majorName").isEmpty());
+        login(user, "VERIFICATION_COMPLETE");
     }
 
     @ParameterizedTest
@@ -345,7 +354,7 @@ class SignupTokenFlowIntegrationTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void concurrentLoginsReturnTheCompletionNoticeOnlyOnce() throws Exception {
+    void concurrentLoginsBothReturnTheNoticeUntilTheScreenOpens() throws Exception {
         Users user = user(UserStatus.ACTIVE);
         UserProfile profile = profiles.findByUserId(user.getUserId()).orElseThrow();
         profile.completeInitialSetup();
@@ -363,7 +372,7 @@ class SignupTokenFlowIntegrationTest {
             assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
             start.countDown();
             assertThat(java.util.List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder("VERIFICATION_COMPLETE", "HOME");
+                    .containsExactly("VERIFICATION_COMPLETE", "VERIFICATION_COMPLETE");
         } finally {
             start.countDown();
         }
@@ -394,7 +403,7 @@ class SignupTokenFlowIntegrationTest {
         approve(submission);
         onboarding(token, body).andExpect(status().isCreated());
         onboarding(token, "{}").andExpect(status().isCreated());
-        login(user, "HOME");
+        openCompletionAfterLogin(user);
         login(user, "HOME");
 
         UserProfile persisted = profiles.findByUserId(user.getUserId()).orElseThrow();
@@ -465,8 +474,8 @@ class SignupTokenFlowIntegrationTest {
         assertThat(persisted.getStudentNo()).isEqualTo("2026");
         assertThat(users.findById(user.getUserId()).orElseThrow().getStatus()).isEqualTo(UserStatus.ACTIVE);
         assertThat(onboardingStatus).isIn("ACTIVE", "ADMIN_PENDING");
-        assertThat(persisted.isVerificationCompleteNotified()).isEqualTo(onboardingStatus.equals("ACTIVE"));
-        login(user, onboardingStatus.equals("ACTIVE") ? "HOME" : "VERIFICATION_COMPLETE");
+        assertThat(persisted.isVerificationCompleteNotified()).isFalse();
+        openCompletionAfterLogin(user);
         login(user, "HOME");
     }
 
@@ -526,6 +535,132 @@ class SignupTokenFlowIntegrationTest {
         TagCategory category = tagCategories.saveAndFlush(TagCategory.builder()
                 .code("signup-" + UUID.randomUUID().toString().substring(0, 8)).name("Signup tags").build());
         return tags.saveAndFlush(Tag.builder().name("Test tag").category(category).build());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sendsApprovalMailOnlyAfterTheReviewCommits() {
+        Users applicant = user(UserStatus.ADMIN_PENDING);
+        var request = submission(applicant, VerificationStatus.PENDING);
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            approve(request);
+            tx.setRollbackOnly();
+        });
+        assertThat(submissions.findById(request.getId()).orElseThrow().getStatus()).isEqualTo(VerificationStatus.PENDING);
+        verify(emailSender, never()).sendDocumentVerificationResult(eq(applicant.getEmail()), any(), any(), any());
+        approve(request);
+        verify(emailSender, timeout(10000).times(1)).sendDocumentVerificationResult(
+                applicant.getEmail(), request.getDocType(), AdminReviewDocumentVerificationRequest.Decision.APPROVE, null);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void approvalWhileUsingTempSessionKeepsNoticeUntilCompletionScreenFetchOverHttp() {
+        RestClient http = RestClient.create("http://127.0.0.1:" + port);
+        Users applicant = user(UserStatus.ADMIN_PENDING);
+        var credentials = Map.of("username", applicant.getUsername(), "password", PASSWORD);
+        Supplier<JsonNode> signIn = () -> http.post().uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON).body(credentials).retrieve().body(JsonNode.class);
+        JsonNode pending = signIn.get();
+        assertThat(pending.required("nextStep").asText()).isEqualTo("DOCUMENT_REQUIRED");
+        approve(submission(applicant, VerificationStatus.PENDING));
+        JsonNode onboarding = http.post().uri("/api/auth/onboarding")
+                .headers(headers -> headers.setBearerAuth(pending.required("accessToken").asText()))
+                .contentType(MediaType.APPLICATION_JSON).body(Map.of()).retrieve().body(JsonNode.class);
+        assertThat(onboarding.required("status").asText()).isEqualTo("ACTIVE");
+        assertThat(signIn.get().required("nextStep").asText()).isEqualTo("VERIFICATION_COMPLETE");
+        JsonNode retry = signIn.get();
+        assertThat(retry.required("nextStep").asText()).isEqualTo("VERIFICATION_COMPLETE");
+        for (int i = 0; i < 2; i++) {
+            var info = http.get().uri("/api/auth/verification-complete")
+                    .headers(headers -> headers.setBearerAuth(retry.required("accessToken").asText()))
+                    .retrieve().body(JsonNode.class);
+            assertThat(info.required("majorName").asText()).isEqualTo("Test Major");
+        }
+        assertThat(signIn.get().required("nextStep").asText()).isEqualTo("HOME");
+    }
+
+    private String issueSignupUpload(String path, String token) throws Exception {
+        String json = mockMvc.perform(post(path).header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(IMAGE_REQUEST))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode body = objectMapper.readTree(json);
+        return (body.has("data") ? body.required("data") : body).required("fileKey").asText();
+    }
+
+    @Test
+    void retryReplacesOnlyTheApplicantsTicketForTheRequestedPurpose() throws Exception {
+        String documents = "/api/verification/documents/uploads/presign";
+        String profile = "/api/profile/uploads/presign";
+        String token = tempToken(user(UserStatus.ADMIN_PENDING));
+        String other = issueSignupUpload(documents, tempToken(user(UserStatus.ADMIN_PENDING)));
+        String firstDoc = issueSignupUpload(documents, token);
+        String firstProfile = issueSignupUpload(profile, token);
+        String latestDoc = issueSignupUpload(documents, token);
+        assertThat(tickets.findByStorageKey(firstProfile).orElseThrow().getStatus()).isEqualTo(UploadTicket.Status.PENDING);
+        String latestProfile = issueSignupUpload(profile, token);
+
+        assertThat(tickets.findAllByStorageKeyIn(List.of(firstDoc, firstProfile)))
+                .hasSize(2).extracting(UploadTicket::getStatus).containsOnly(UploadTicket.Status.EXPIRED);
+        assertThat(tickets.findAllByStorageKeyIn(List.of(other, latestDoc, latestProfile)))
+                .hasSize(3).extracting(UploadTicket::getStatus).containsOnly(UploadTicket.Status.PENDING);
+    }
+
+    @Test
+    void completedProfileKeepsItsPendingTicketWhenAnotherUploadIsRequested() throws Exception {
+        Users user = user(UserStatus.ACTIVE);
+        profiles.findByUserId(user.getUserId()).orElseThrow().completeInitialSetup();
+        String accessToken = login(user, "VERIFICATION_COMPLETE").required("accessToken").asText();
+        String path = "/api/profile/uploads/presign";
+        String key = issueSignupUpload(path, accessToken);
+        mockMvc.perform(post(path).header("Authorization", bearer(accessToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(IMAGE_REQUEST))
+                .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value(49006));
+        assertThat(tickets.findByStorageKey(key).orElseThrow().getStatus()).isEqualTo(UploadTicket.Status.PENDING);
+    }
+
+    @Test
+    void approvedUserCanRetryProfileUploadUntilOnboardingIsComplete() throws Exception {
+        String token = tempToken(user(UserStatus.ACTIVE));
+        String path = "/api/profile/uploads/presign";
+        String prior = issueSignupUpload(path, token);
+        String replacement = issueSignupUpload(path, token);
+        assertThat(tickets.findByStorageKey(prior).orElseThrow().getStatus()).isEqualTo(UploadTicket.Status.EXPIRED);
+        assertThat(tickets.findByStorageKey(replacement).orElseThrow().getStatus()).isEqualTo(UploadTicket.Status.PENDING);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void rollingBackDocumentReissueRestoresPreviousTicket() throws Exception {
+        Users applicant = user(UserStatus.ADMIN_PENDING);
+        String prior = issueSignupUpload("/api/verification/documents/uploads/presign", tempToken(applicant));
+        String replacement = new TransactionTemplate(transactionManager).execute(tx -> {
+            var issued = documentVerification.presignUpload(applicant.getUserId(),
+                    new PresignUploadRequest("image/jpeg", 123L, "replacement.jpg"));
+            tx.setRollbackOnly();
+            return issued.fileKey();
+        });
+        assertThat(tickets.findByStorageKey(replacement)).isEmpty();
+        assertThat(tickets.findByStorageKey(prior).orElseThrow().getStatus()).isEqualTo(UploadTicket.Status.PENDING);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/verification/documents/uploads/presign", "/api/profile/uploads/presign"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void simultaneousRetriesLeaveExactlyOneUsableTicket(String path) throws Exception {
+        String token = tempToken(user(UserStatus.ADMIN_PENDING));
+        var start = new CyclicBarrier(2);
+        Callable<String> issue = () -> {
+            start.await(10, TimeUnit.SECONDS);
+            return issueSignupUpload(path, token);
+        };
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(issue);
+            var second = executor.submit(issue);
+            var keys = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+            assertThat(tickets.findAllByStorageKeyIn(keys)).extracting(UploadTicket::getStatus)
+                    .containsExactlyInAnyOrder(UploadTicket.Status.PENDING, UploadTicket.Status.EXPIRED);
+        }
     }
 
     @ParameterizedTest
@@ -638,6 +773,12 @@ class SignupTokenFlowIntegrationTest {
         JsonNode response = login(user);
         assertThat(response.path("nextStep").asText()).isEqualTo(nextStep);
         return response;
+    }
+
+    private void openCompletionAfterLogin(Users user) throws Exception {
+        String access = login(user, "VERIFICATION_COMPLETE").required("accessToken").asText();
+        mockMvc.perform(get("/api/auth/verification-complete").header("Authorization", bearer(access)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.majorName").value("Test Major"));
     }
 
     private JsonNode login(Users user) throws Exception {

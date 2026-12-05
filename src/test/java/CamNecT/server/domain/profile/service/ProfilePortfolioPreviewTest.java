@@ -18,6 +18,7 @@ import CamNecT.server.global.common.auth.AccountAccessGuard;
 import CamNecT.server.global.point.service.PointService;
 import CamNecT.server.global.storage.service.GlobalPresignMethods;
 import CamNecT.server.global.storage.service.PresignEngine;
+import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import CamNecT.server.global.tag.repository.TagRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +70,7 @@ class ProfilePortfolioPreviewTest {
                 mock(EducationRepository.class),
                 mock(TagRepository.class),
                 mock(PresignEngine.class),
+                mock(UploadTicketRepository.class),
                 publicUrlIssuer,
                 mock(GlobalPresignMethods.class),
                 mock(PointService.class)

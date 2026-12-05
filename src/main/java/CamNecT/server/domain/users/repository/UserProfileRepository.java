@@ -22,6 +22,8 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
 
     boolean existsByUserId(Long userId);
 
+    boolean existsByUserIdAndInitialSetupCompletedFalse(Long userId);
+
     boolean existsByUserIdAndOpenToCoffeeChatTrue(Long userId);
 
     @Query("""

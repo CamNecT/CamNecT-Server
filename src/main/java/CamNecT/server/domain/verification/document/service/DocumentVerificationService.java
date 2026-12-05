@@ -64,7 +64,7 @@ public class DocumentVerificationService {
 
         String keyPrefix = "verification/user-" + userId + "/documents";
 
-        // 티켓 만료 정리 + active pending 제한은 PresignEngine.issueUpload()가 담당
+        ticketRepo.expirePendingForReplacement(userId, UploadPurpose.VERIFICATION_DOCUMENT);
         return presignEngine.issueUpload(
                 userId,
                 UploadPurpose.VERIFICATION_DOCUMENT,
