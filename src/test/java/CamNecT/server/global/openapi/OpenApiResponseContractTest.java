@@ -192,7 +192,8 @@ class OpenApiResponseContractTest {
         JsonNode validation = document.at("/paths/~1api~1points~1transactions/get/responses/400/content/application~1json/schema/oneOf");
         assertThat(validation.toString()).contains("ErrorResponse", "ValidationErrorResponse");
         JsonNode recovery = document.at("/paths/~1api~1auth~1username~1find/post/responses/400/content/application~1json/schema/oneOf");
-        assertThat(recovery.toString()).contains("ErrorResponse", "InvalidPropertiesErrorResponse", "ValidationErrorResponse");
+        assertThat(recovery.toString()).contains("ErrorResponse", "ValidationErrorResponse")
+                .doesNotContain("InvalidPropertiesErrorResponse");
         assertThat(document.at("/paths/~1api~1gifticons~1purchases~1confirm/post/responses/403/description").asText()).contains("47301");
         assertThat(document.at("/paths/~1api~1profile~1me~1phone~1verification~1send/post/responses/503/description").asText())
                 .contains("42540", "50310");

@@ -50,7 +50,8 @@ class PortfolioDefaultThumbnailTest {
                 mock(UploadTicketRepository.class),
                 mock(AuthorAssembler.class),
                 mock(PresignEngine.class),
-                publicUrlIssuer,
+                new PortfolioThumbnailUrls(null, new CamNecT.server.global.storage.config.S3Props("test", "ap-northeast-2", "camnect"),
+                        null, new CamNecT.server.global.storage.config.CdnProps("https://cdn.camnect.site"), publicUrlIssuer),
                 mock(PortfolioAttachmentService.class)
         );
 

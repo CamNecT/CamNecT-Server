@@ -129,6 +129,7 @@ public class PresignEngine {
             PutObjectRequest putReq = PutObjectRequest.builder()
                     .bucket(s3Props.bucket())
                     .key(key)
+                    .contentLength(item.size())
                     .contentType(ct)
                     .build();
 

@@ -99,12 +99,14 @@ public class NotificationController {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "415", description = "41500 지원하지 않는 요청 Content-Type", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "50000 공지 알림 배치 저장 또는 내부 오류", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @io.swagger.v3.oas.annotations.Operation(summary = "알림 개발 환경 테스트: pushEvent")
+    @io.swagger.v3.oas.annotations.Operation(summary = "관리자 공지 발송",
+            description = "동일 공지 재시도 시 최초 Idempotency-Key를 사용합니다. 같은 키에 다른 내용을 보내면 409를 반환합니다.")
     public ApiResponse<AdminAnnouncementResponse> pushEvent(
             @UserId Long userId,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody AdminAnnouncementRequest request
     ) {
-        long queuedCount = adminAnnouncementService.send(userId, request);
+        long queuedCount = adminAnnouncementService.send(userId, request, idempotencyKey);
         return ApiResponse.success(new AdminAnnouncementResponse(queuedCount));
     }
 

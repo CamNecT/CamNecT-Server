@@ -284,6 +284,25 @@ class CommentServiceImplTest {
         );
     }
 
+    @Test
+    void replyPageLimitsQueriesAndReturnsOnlyOneLevel() {
+        Posts post = publishedPost();
+        Comments parent = publishedComment(9L, null);
+        var first = comment(post, 41L, 2L, parent, CommentStatus.PUBLISHED);
+        var extra = comment(post, 42L, 3L, parent, CommentStatus.PUBLISHED);
+        when(postsRepository.findByIdForRead(10L)).thenReturn(Optional.of(post));
+        when(commentsRepository.findReplyPage(eq(10L), eq(20L), anyCollection(), eq(40L), any()))
+                .thenReturn(List.of(first, extra));
+
+        var result = service.page(null, 10L, 20L, 40L, 1);
+
+        assertThat(result.items()).extracting(item -> item.commentId()).containsExactly(41L);
+        assertThat(result.items().getFirst().userId()).isNull();
+        assertThat(result.nextCursorId()).isEqualTo(41L);
+        verify(commentLikesRepository).countForCommentIds(List.of(41L));
+        verifyNoInteractions(authorAssembler);
+    }
+
     private static Posts publishedPost() {
         return post(PostStatus.PUBLISHED);
     }

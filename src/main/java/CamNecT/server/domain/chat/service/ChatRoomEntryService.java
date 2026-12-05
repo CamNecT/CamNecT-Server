@@ -20,14 +20,14 @@ public class ChatRoomEntryService {
     public void subscribe(Long roomId, Users user, String loginSessionId, String socketId, String subscriptionId) {
         Long userId = user.getUserId();
         synchronized (entryLock(roomId, userId)) {
-            Long firstUnread = chatService.markAllAsRead(roomId, user);
+            Long firstUnread = chatService.firstUnreadForSubscription(roomId, user);
             presenceService.enter(roomId, userId, socketId, subscriptionId, loginSessionId, firstUnread);
         }
     }
 
-    public ChatRoomWithDetailDto getRoomWithDetails(Long roomId, Long userId, String loginSessionId) {
+    public ChatRoomWithDetailDto getRoomWithDetails(Long roomId, Long userId, String loginSessionId, boolean autoRead) {
         synchronized (entryLock(roomId, userId)) {
-            ChatRoomWithDetailDto details = chatService.getRoomWithDetails(roomId, userId);
+            ChatRoomWithDetailDto details = chatService.getRoomWithDetails(roomId, userId, autoRead);
             Long firstUnread = presenceService.firstUnreadForEntry(roomId, userId, loginSessionId,
                     details.getFirstUnreadMessageId());
             return details.withFirstUnreadMessageId(firstUnread);

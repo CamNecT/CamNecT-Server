@@ -18,7 +18,6 @@ import CamNecT.server.domain.verification.phone.PhoneVerificationProperties;
 import CamNecT.server.global.common.exception.CustomException;
 import CamNecT.server.global.common.response.errorcode.bydomains.AuthErrorCode;
 import CamNecT.server.global.common.response.errorcode.bydomains.GifticonErrorCode;
-import CamNecT.server.global.common.response.errorcode.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -93,7 +92,7 @@ public class GifticonPurchaseService {
 
         long expected = (long) product.getPricePoints() * qty;
         if (req.spendPoints().longValue() != expected) {
-            throw new CustomException(ErrorCode.INTERNAL_ERROR);
+            throw new CustomException(GifticonErrorCode.PRICE_CHANGED);
         }
 
         String buyerEmail = emailPolicy.normalize(user.getEmail());

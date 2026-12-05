@@ -24,7 +24,6 @@ import CamNecT.server.global.common.response.errorcode.bydomains.UserErrorCode;
 import CamNecT.server.global.storage.model.UploadTicket;
 import CamNecT.server.global.storage.repository.UploadTicketRepository;
 import CamNecT.server.global.storage.service.PresignEngine;
-import CamNecT.server.global.storage.service.PublicUrlIssuer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -40,8 +39,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PortfolioService {
     private static final String DEFAULT_THUMB = "기본이미지";
-    private static final String DEFAULT_THUMB_KEY =
-            "camnect/portfolio/default/camnect_default_portfolio_thumbnail.png";
 
     private final UserRepository userRepository;
     private final AccountAccessGuard accountAccessGuard;
@@ -51,7 +48,7 @@ public class PortfolioService {
     private final AuthorAssembler authorAssembler;
 
     private final PresignEngine presignEngine;
-    private final PublicUrlIssuer publicUrlIssuer;
+    private final PortfolioThumbnailUrls thumbnails;
     private final PortfolioAttachmentService portfolioAttachmentService;
 
     public PortfolioResponse<List<PortfolioPreviewResponse>> portfolioPreview(Long userId, Long portfolioUserId) {
@@ -67,15 +64,7 @@ public class PortfolioService {
                 : portfolioRepository.findPublicPreviewsByUserId(portfolioUserId);
 
         List<PortfolioPreviewResponse> resultList =  rows.stream()
-                .map(r -> new PortfolioPreviewResponse(
-                        r.portfolioId(),
-                        r.title(),
-                        r.subtitle(),
-                        cdnOrDefault(r.thumbnailUrl()),
-                        r.isPublic(),
-                        r.isFavorite(),
-                        r.updatedAt()
-                ))
+                .map(row -> row.withThumbnailUrl(thumbnails.forProject(portfolioUserId, row.portfolioId(), row.thumbnailUrl())))
                 .toList();
 
         return PortfolioResponse.of(isMine, resultList);
@@ -94,7 +83,7 @@ public class PortfolioService {
             throw new CustomException(UserErrorCode.PORTFOLIO_FORBIDDEN);
         }
 
-        String thumbUrl = cdnOrDefault(project.getThumbnailUrl());
+        String thumbUrl = thumbnails.forProject(project.getUserId(), project.getPortfolioId(), project.getThumbnailUrl());
         PortfolioProjectDto projectDto = PortfolioProjectDto.from(project, thumbUrl);
 
         List<PortfolioAsset> assets = portfolioAssetRepository.findAssetsByPortfolioId(portfolioId);
@@ -190,15 +179,8 @@ public class PortfolioService {
             );
         }
 
-        return new PortfolioPreviewResponse(
-                saved.getPortfolioId(),
-                saved.getTitle(),
-                saved.getSubtitle(),
-                cdnOrDefault(saved.getThumbnailUrl()),
-                saved.isPublic(),
-                saved.isFavorite(),
-                saved.getUpdatedAt()
-        );
+        return PortfolioPreviewResponse.of(saved,
+                thumbnails.forProject(saved.getUserId(), saved.getPortfolioId(), saved.getThumbnailUrl()));
     }
 
     @Transactional
@@ -236,15 +218,8 @@ public class PortfolioService {
             );
         }
 
-        return new PortfolioPreviewResponse(
-                project.getPortfolioId(),
-                project.getTitle(),
-                project.getSubtitle(),
-                cdnOrDefault(project.getThumbnailUrl()),
-                project.isPublic(),
-                project.isFavorite(),
-                project.getUpdatedAt()
-        );
+        return PortfolioPreviewResponse.of(project,
+                thumbnails.forProject(project.getUserId(), project.getPortfolioId(), project.getThumbnailUrl()));
     }
 
     @Transactional
@@ -316,17 +291,5 @@ public class PortfolioService {
         return user;
     }
 
-    private String cdnOrDefault(String key) {
-        String safeKey = StringUtils.hasText(key) && !DEFAULT_THUMB.equals(key.trim())
-                ? key
-                : DEFAULT_THUMB_KEY;
-        try {
-            String url = publicUrlIssuer.issuePublicUrl(safeKey);
-            return StringUtils.hasText(url) ? url : publicUrlIssuer.issuePublicUrl(DEFAULT_THUMB_KEY);
-        } catch (Exception e) {
-            log.warn("issuePublicUrl failed. key={}", safeKey, e);
-            // 최후의 최후: 하드코딩 URL로라도 반환 (여기서도 null 금지)
-            return "https://cdn.camnect.site/" + DEFAULT_THUMB_KEY;
-        }
-    }
+
 }

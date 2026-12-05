@@ -78,6 +78,28 @@ public class CommentController {
         return ApiResponse.success(commentService.list(userId, postId, cursorId, size));
     }
 
+    @Operation(summary = "댓글 또는 답글 페이지 조회", description = "parentId 생략 시 루트 댓글을 최신 ID부터, 지정 시 해당 루트의 답글을 오래된 ID부터 반환합니다. 다음 페이지는 동일한 parentId와 nextCursorId로 요청합니다.")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 잘못된 게시글 ID 또는 size 형식", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "40100 유효하지 않거나 만료된 JWT / 41103 인증 헤더 누락 또는 형식 오류 / 41104 토큰 타입 누락 / 41106 허용되지 않은 토큰 타입", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "43320 게시글 열람 권한 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "43410 게시글을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "43925 공개 상태가 아닌 게시글", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "50000 내부 오류", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @GuestReadable
+    @GetMapping("/posts/{postId}/comments/page")
+    public ApiResponse<CommentListResponse> page(
+            @UserId Long userId,
+            @PathVariable @Positive Long postId,
+            @RequestParam(required = false) @Positive Long parentId,
+            @RequestParam(required = false) @Positive Long cursorId,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size
+    ) {
+        return ApiResponse.success(commentService.page(userId, postId, parentId, cursorId, size));
+    }
+
     @Operation(summary = "댓글 수정", description = "작성한 댓글의 내용을 수정합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),

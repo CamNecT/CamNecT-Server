@@ -300,6 +300,16 @@ class GifticonPurchaseServiceTest {
     }
 
     @Test
+    void stalePriceRequiresConfirmationWithoutCreatingAPurchase() {
+        stubNewPurchase("buyer@example.com");
+        var request = new ConfirmGifticonPurchaseRequest(10L, 1, 900, "stale", null, null, null);
+        assertSame(GifticonErrorCode.PRICE_CHANGED,
+                assertThrows(CustomException.class, () -> service.confirm(1L, request)).getErrorCode());
+        verify(purchaseRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(pointService);
+    }
+
+    @Test
     void verifiedPhoneAllowsMultipleDifferentPurchases() {
         stubNewPurchase("buyer@example.com");
         service.confirm(1L, new ConfirmGifticonPurchaseRequest(10L, 1, 1000, "first", null, null, null));

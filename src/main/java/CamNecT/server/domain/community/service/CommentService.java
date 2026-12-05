@@ -19,5 +19,7 @@ public interface CommentService {
 
     ToggleCommentLikeResponse toggleLike(Long userId, Long commentId);
 
+    CommentListResponse page(Long userId, Long postId, Long parentId, Long cursorId, int size);
+
     CommentListResponse list(Long userId, Long postId, Long cursorId, int size);
 }

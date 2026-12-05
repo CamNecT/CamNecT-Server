@@ -13,12 +13,16 @@ public record PortfolioPreviewResponse(
         boolean isFavorite,
         LocalDate updatedAt
 ) {
-    public static PortfolioPreviewResponse of(PortfolioProject project) {
+    public PortfolioPreviewResponse withThumbnailUrl(String resolved) {
+        return new PortfolioPreviewResponse(portfolioId, title, subtitle, resolved, isPublic, isFavorite, updatedAt);
+    }
+
+    public static PortfolioPreviewResponse of(PortfolioProject project, String thumbnailUrl) {
         return new PortfolioPreviewResponse(
                 project.getPortfolioId(),
                 project.getTitle(),
                 project.getSubtitle(),
-                project.getThumbnailUrl(),
+                thumbnailUrl,
                 project.isPublic(),
                 project.isFavorite(),
                 project.getUpdatedAt()

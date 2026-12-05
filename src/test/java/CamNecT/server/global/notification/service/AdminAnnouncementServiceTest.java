@@ -32,7 +32,7 @@ class AdminAnnouncementServiceTest {
 
     private final UserRepository userRepository = mock(UserRepository.class);
     private final AdminAnnouncementBatchService batchService = mock(AdminAnnouncementBatchService.class);
-    private final AdminAnnouncementService service = new AdminAnnouncementService(userRepository, batchService);
+    private final AdminAnnouncementService service = new AdminAnnouncementService(userRepository, batchService, mock(AdminAnnouncementJobService.class));
 
     @BeforeEach
     void setUpAdmin() {

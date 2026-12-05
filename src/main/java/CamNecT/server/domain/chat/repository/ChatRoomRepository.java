@@ -1,5 +1,7 @@
 package CamNecT.server.domain.chat.repository;
 
+import org.springframework.data.domain.Pageable;
+import java.time.LocalDateTime;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.model.ChatRoom;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -34,6 +36,19 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
             "ORDER BY r.lastMessageAt DESC")
     List<ChatRoom> findAllByUserIdAndType(@Param("userId") Long userId,
                                           @Param("type") ChatRequest.RequestType type);
+
+    @Query("""
+            select r from ChatRoom r join fetch r.request req join fetch r.requester join fetch r.receiver
+            where ((r.requester.userId = :userId and r.requesterExited = false)
+                or (r.receiver.userId = :userId and r.receiverExited = false))
+              and (:type is null or req.type = :type)
+              and (:cursorId is null or coalesce(r.lastMessageAt, r.createdAt) < :cursorTime
+                or (coalesce(r.lastMessageAt, r.createdAt) = :cursorTime and r.id < :cursorId))
+            order by coalesce(r.lastMessageAt, r.createdAt) desc, r.id desc
+            """)
+    List<ChatRoom> findVisiblePage(@Param("userId") Long userId, @Param("type") ChatRequest.RequestType type,
+                                   @Param("cursorTime") LocalDateTime cursorTime, @Param("cursorId") Long cursorId,
+                                   Pageable pageable);
 
     // 상세 조회
     @Query("SELECT r FROM ChatRoom r " +

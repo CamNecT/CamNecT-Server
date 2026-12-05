@@ -23,6 +23,10 @@ public interface CommentLikesRepository extends JpaRepository<CommentLikes, Long
         long getCnt();
     }
 
+    @Query("select cl.comment.id as commentId, count(cl) as cnt from CommentLikes cl " +
+            "where cl.comment.id in :ids group by cl.comment.id")
+    List<LikeCountRow> countForCommentIds(@Param("ids") Collection<Long> ids);
+
     @Query("""
     select cl.comment.id as commentId, count(cl) as cnt
     from CommentLikes cl join cl.comment c

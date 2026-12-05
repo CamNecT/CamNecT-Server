@@ -27,6 +27,7 @@ public class CorsConfig {
         config.setAllowedHeaders(List.of(
                 "Authorization",
                 "Content-Type",
+                "Idempotency-Key",
                 "X-User-Id",
                 "X-Device-Id"
         ));

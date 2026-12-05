@@ -49,6 +49,17 @@ public interface CommentsRepository extends JpaRepository<Comments, Long> {
             Pageable pageable
     );
 
+    @Query("""
+        select c from Comments c join c.parent p
+        where c.post.id = :postId and p.post.id = :postId and p.id = :parentId
+          and p.parent is null and p.status in :statuses and c.status in :statuses
+          and (:cursorId is null or c.id > :cursorId)
+        order by c.id
+        """)
+    List<Comments> findReplyPage(@Param("postId") Long postId, @Param("parentId") Long parentId,
+                                 @Param("statuses") Collection<CommentStatus> statuses,
+                                 @Param("cursorId") Long cursorId, Pageable pageable);
+
     // 루트 댓글 여러 개에 대한 답글을 한 번에 조회(부모 아래 created_at 정렬)
     @Query("""
             select c from Comments c where c.post.id = :postId and c.parent.id in :parentIds
