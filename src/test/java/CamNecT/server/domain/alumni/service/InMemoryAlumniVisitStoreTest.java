@@ -3,6 +3,7 @@ package CamNecT.server.domain.alumni.service;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
@@ -21,13 +22,13 @@ class InMemoryAlumniVisitStoreTest {
         var first = visits.visitStart(1, true);
         visits.visitStart(2, true);
 
-        when(clock.instant()).thenReturn(start.plusSeconds(1800));
+        when(clock.instant()).thenReturn(start.plus(Duration.ofHours(1)));
         assertThat(visits.visitStart(1, false)).isEqualTo(first);
         assertThat(visits.visitStart(2, true)).isAfter(first);
 
-        when(clock.instant()).thenReturn(start.plusSeconds(3599));
+        when(clock.instant()).thenReturn(start.plus(Duration.ofHours(2)).minusSeconds(1));
         assertThat(visits.visitStart(1, true)).isEqualTo(first);
-        when(clock.instant()).thenReturn(start.plusSeconds(5399));
+        when(clock.instant()).thenReturn(start.plus(Duration.ofHours(3)).minusSeconds(1));
         assertThat(visits.visitStart(1, true)).isAfter(first);
     }
 }

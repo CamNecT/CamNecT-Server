@@ -36,7 +36,7 @@ public class AlumniController {
 
     @Operation(
             summary = "동문 목록 검색 및 조회",
-            description = "totalAlumniCount는 필터 적용 전 전체 동문 수이고, totalElements는 이름과 선택한 태그를 모두 만족하는 동문 수입니다. 탐색 중에는 순서가 유지되며 30분간 조회가 없다가 첫 페이지를 열면 다시 섞습니다. 최근 14일 가입자는 앞쪽에 나올 기회가 높습니다."
+            description = "totalAlumniCount는 필터 적용 전 전체 동문 수이고, totalElements는 이름과 선택한 태그를 모두 만족하는 동문 수입니다. 탐색 중에는 순서가 유지되며 1시간 동안 조회가 없다가 첫 페이지를 열면 다시 섞습니다. 최근 14일 가입자는 앞쪽에 나올 기회가 높습니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
