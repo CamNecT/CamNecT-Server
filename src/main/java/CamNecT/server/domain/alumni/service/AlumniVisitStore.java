@@ -1,11 +1,33 @@
 package CamNecT.server.domain.alumni.service;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
-public interface AlumniVisitStore {
-    Duration IDLE = Duration.ofHours(1);
-    Duration RETENTION = Duration.ofDays(7);
+@Component
+@RequiredArgsConstructor
+public class AlumniVisitStore {
+    private static final Duration IDLE = Duration.ofHours(1);
+    private static final Duration RETENTION = Duration.ofDays(7);
 
-    LocalDateTime visitStart(long viewerId, boolean firstPage);
+    private record Visit(LocalDateTime started, LocalDateTime touched) {}
+
+    private final Clock clock;
+    private final Cache<Long, Visit> visits = Caffeine.newBuilder()
+            .expireAfterAccess(RETENTION).maximumSize(100_000).build();
+
+    public LocalDateTime visitStart(long viewerId, boolean firstPage) {
+        return visits.asMap().compute(viewerId, (id, previous) -> {
+            LocalDateTime now = LocalDateTime.now(clock);
+            if (previous == null || (firstPage && !previous.touched().plus(IDLE).isAfter(now))) {
+                return new Visit(now, now);
+            }
+            return new Visit(previous.started(), now);
+        }).started();
+    }
 }
