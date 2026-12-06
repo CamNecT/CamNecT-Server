@@ -2,6 +2,7 @@ package CamNecT.server.domain.alumni.repository;
 
 import org.springframework.data.domain.Pageable;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface AlumniRepositoryCustom {
@@ -17,5 +18,8 @@ public interface AlumniRepositoryCustom {
     List<Long> findAlumniIdsByConditions(Long myId, String name,
                                          List<Long> tagIdList, Pageable pageable);
 
-    long countAlumniByConditions(Long myId, String name, List<Long> tagIdList);
+    List<Long> findDiscoveryIds(Long myId, String name, List<Long> tagIdList, LocalDateTime started,
+                                Pageable pageable);
+
+    long countAlumniByConditions(Long myId, String name, List<Long> tagIdList, LocalDateTime started);
 }

@@ -37,6 +37,7 @@ class AlumniServiceHomePreviewTest {
     @Mock UserProfileRepository userProfileRepository;
     @Mock UserRepository userRepository;
     @Mock AlumniRepository alumniRepository;
+    @Mock AlumniVisitStore alumniVisitStore;
     @Mock ChatRoomRepository chatRoomRepository;
     @Mock PublicUrlIssuer publicUrlIssuer;
 
@@ -90,7 +91,9 @@ class AlumniServiceHomePreviewTest {
     void searchIncludesAccessTimeAndPreservesUnknownValue() {
         var page = PageRequest.of(0, 10);
         when(userRepository.findById(1L)).thenReturn(Optional.of(Users.builder().status(UserStatus.ACTIVE).build()));
-        when(alumniRepository.findAlumniIdsByConditions(1L, null, List.of(), page)).thenReturn(List.of(2L, 3L));
+        var started = LocalDateTime.of(2026, 1, 2, 4, 0);
+        when(alumniVisitStore.visitStart(1L, true)).thenReturn(started);
+        when(alumniRepository.findDiscoveryIds(1L, null, List.of(), started, page)).thenReturn(List.of(2L, 3L));
         UserProfile unknown = UserProfile.builder().userId(3L).user(Users.builder().userId(3L).name("unknown").build()).build();
         when(userProfileRepository.findAllByUserIdInWithUser(List.of(2L, 3L))).thenReturn(List.of(profile(2L), unknown));
         var result = alumniService.searchAlumni(1L, null, List.of(), page);

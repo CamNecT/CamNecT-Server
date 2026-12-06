@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,6 +43,7 @@ public class AlumniService {
     private final UserProfileRepository userProfileRepository;
     private final UserRepository userRepository;
     private final AlumniRepository alumniRepository;
+    private final AlumniVisitStore alumniVisitStore;
     private final ChatRoomRepository chatRoomRepository;
     private final PublicUrlIssuer publicUrlIssuer;
 
@@ -49,16 +51,16 @@ public class AlumniService {
     public AlumniSearchResponse searchAlumni(Long userId, String name, List<Long> tagIdList, Pageable pageable) {
         requireAuthenticatedUser(userId);
         List<Long> normalizedTagIds = TagIds.distinctCanonicalIds(tagIdList);
-        // 1. ID 페이징 조회
-        List<Long> targetIds = alumniRepository.findAlumniIdsByConditions(userId, name, normalizedTagIds, pageable);
+        LocalDateTime started = alumniVisitStore.visitStart(userId, pageable.getPageNumber() == 0);
+        List<Long> targetIds = alumniRepository.findDiscoveryIds(userId, name, normalizedTagIds, started, pageable);
 
         boolean hasNext = targetIds.size() > pageable.getPageSize();
         boolean beyondLastPage = targetIds.isEmpty() && pageable.getOffset() > 0;
         long filteredCount = hasNext || beyondLastPage
-                ? alumniRepository.countAlumniByConditions(userId, name, normalizedTagIds)
+                ? alumniRepository.countAlumniByConditions(userId, name, normalizedTagIds, started)
                 : pageable.getOffset() + targetIds.size();
         long totalAlumniCount = StringUtils.hasText(name) || !normalizedTagIds.isEmpty()
-                ? alumniRepository.countAlumniByConditions(userId, null, List.of())
+                ? alumniRepository.countAlumniByConditions(userId, null, List.of(), started)
                 : filteredCount;
         if (hasNext) {
             targetIds = targetIds.subList(0, pageable.getPageSize());
