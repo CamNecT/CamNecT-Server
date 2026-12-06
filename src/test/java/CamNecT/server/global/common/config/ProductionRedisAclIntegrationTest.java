@@ -21,6 +21,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,7 @@ class ProductionRedisAclIntegrationTest {
     private static final String PASSWORD = "test-password";
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired TransactionTemplate transactions;
     @Autowired UserRepository users;
     @Autowired UserProfileRepository profiles;
     @Autowired PasswordEncoder passwords;
@@ -106,11 +108,13 @@ class ProductionRedisAclIntegrationTest {
 
     private Users member() {
         String username = "acl-" + UUID.randomUUID();
-        Users member = users.saveAndFlush(Users.builder().username(username).name(username)
-                .email(username + "@example.com").passwordHash(passwords.encode(PASSWORD))
-                .status(UserStatus.ACTIVE).build());
-        profiles.saveAndFlush(UserProfile.builder().user(member).build());
-        return member;
+        return transactions.execute(status -> {
+            Users member = users.save(Users.builder().username(username).name(username)
+                    .email(username + "@example.com").passwordHash(passwords.encode(PASSWORD))
+                    .status(UserStatus.ACTIVE).build());
+            profiles.save(UserProfile.builder().user(member).build());
+            return member;
+        });
     }
 
     private ResultActions postJson(String path, Map<String, String> body) throws Exception {
