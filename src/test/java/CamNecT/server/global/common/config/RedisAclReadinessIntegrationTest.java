@@ -14,11 +14,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "app.auth.token-store=redis", "management.server.port=0", "spring.data.redis.host=127.0.0.1",
-        "spring.data.redis.port=${READINESS_TEST_REDIS_PORT}", "spring.data.redis.username=readiness",
+        "spring.data.redis.port=${ACL_TEST_REDIS_PORT}", "spring.data.redis.username=readiness",
         "spring.data.redis.password=test-readiness"
 })
 @ActiveProfiles({"prod", "test"})
-@EnabledIfEnvironmentVariable(named = "READINESS_TEST_REDIS_PORT", matches = "\\d+")
+@EnabledIfEnvironmentVariable(named = "ACL_TEST_REDIS_PORT", matches = "\\d+")
 class RedisAclReadinessIntegrationTest {
     @LocalManagementPort int port;
     @Autowired RedisConnectionFactory connections;

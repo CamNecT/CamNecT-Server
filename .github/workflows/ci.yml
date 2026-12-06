@@ -18,11 +18,11 @@ jobs:
     timeout-minutes: 15
     services:
       redis:
-        image: redis:7.4-alpine
+        image: valkey/valkey:9.1.2
         ports:
           - 6379/tcp
         options: >-
-          --health-cmd="redis-cli ping"
+          --health-cmd="valkey-cli ping | grep -qx PONG || VALKEYCLI_AUTH=test-readiness valkey-cli --user readiness ping | grep -qx PONG"
           --health-interval=2s
           --health-timeout=2s
           --health-retries=15
@@ -51,8 +51,19 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
-      - name: Prepare disposable readiness user
-        run: docker exec "${{ job.services.redis.id }}" redis-cli ACL SETUSER readiness on '>test-readiness' +ping
+      - name: Apply production app ACL to disposable Valkey
+        env:
+          CACHE_CONTAINER: ${{ job.services.redis.id }}
+        run: |
+          # Mirror the deployed camnect-app key patterns, commands and selector. Credentials are CI-only.
+          acl() { docker exec "$CACHE_CONTAINER" valkey-cli -e ACL SETUSER "$@"; }
+          acl readiness reset on '>test-readiness' +ping
+          acl camnect-app reset on '>test-app' '~camnect:prod:auth:session:*' -@all \
+            +ping +hello +select '+client|setinfo' '+client|setname' '+client|getname' \
+            +eval +evalsha '+script|load' '+script|exists' +hkeys +hget +hset +hdel +hlen \
+            +pexpiretime +pexpireat +del +exists +pttl +ttl \
+            '(~camnect:prod:auth:session:rate:* +get +incr +expire)'
+          acl default off
       - name: Prepare disposable databases
         # Historical V1 compares explicitly unicode_ci tables with the database's default tables.
         run: |
@@ -60,7 +71,7 @@ jobs:
           docker exec -e MYSQL_PWD="$PHONE_MYSQL_PASSWORD" ${{ job.services.mysql.id }} mysql -uroot -e 'CREATE DATABASE query_integration_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
       - name: Run server tests
         env:
-          READINESS_TEST_REDIS_PORT: ${{ job.services.redis.ports[6379] }}
+          ACL_TEST_REDIS_PORT: ${{ job.services.redis.ports[6379] }}
         run: |
           chmod +x gradlew
           ./gradlew test --no-daemon
