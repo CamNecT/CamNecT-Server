@@ -5,6 +5,7 @@ import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.recruitment.TeamRecruitment;
 import CamNecT.server.domain.activity.repository.recruitment.TeamRecruitmentRepository;
 import CamNecT.server.domain.alumni.service.AlumniService;
+import CamNecT.server.domain.alumni.repository.AlumniRepository;
 import CamNecT.server.domain.chat.model.ChatRequest;
 import CamNecT.server.domain.chat.model.ChatRoom;
 import CamNecT.server.domain.chat.repository.ChatRepository;
@@ -78,6 +79,7 @@ class ServerQueryIntegrationTest {
     @Autowired BoardsRepository boards;
     @Autowired ReportCaseRepository reports;
     @Autowired AlumniService alumni;
+    @Autowired AlumniRepository alumniRepository;
     @Autowired ObjectMapper json;
     @Autowired ActivityService activities;
     @Autowired RecruitmentService recruitmentDetails;
@@ -305,7 +307,7 @@ class ServerQueryIntegrationTest {
         var viewer = user("조회자");
         viewer.changeStatus(UserStatus.ACTIVE);
         var page = PageRequest.of(0, 1);
-        long baseline = alumni.searchAlumni(viewer.getUserId(), null, List.of(), page).getTotalAlumniCount();
+        long baseline = alumniRepository.countAlumniByConditions(viewer.getUserId(), null, List.of(), LocalDateTime.now());
         var category = TagCategory.builder().code("alumni-test").name("동문 검색").build();
         em.persist(category);
         var first = Tag.builder().category(category).name("첫째").build();
@@ -335,13 +337,68 @@ class ServerQueryIntegrationTest {
         assertThat(empty.getTotalAlumniCount()).isEqualTo(all.getTotalElements());
     }
 
-    private void createAlumnus(String name, Tag... tags) {
+    @Test
+    void discoveryPagesUseOneWeightedOrderAndExcludeSignupsAfterTheVisit() {
+        var viewer = user("조회자");
+        viewer.changeStatus(UserStatus.ACTIVE);
+        long viewerId = viewer.getUserId();
+        String name = "discovery-" + UUID.randomUUID();
+        var start = LocalDateTime.of(2026, 12, 6, 12, 0);
+        var oldIds = new ArrayList<Long>();
+        var newIds = new ArrayList<Long>();
+        for (int i = 0; i < 16; i++) {
+            long id = createAlumnus(name);
+            (i % 2 == 0 ? newIds : oldIds).add(id);
+        }
+        long lateId = createAlumnus(name);
+        em.flush();
+        for (long id : oldIds) setSignupAt(id, start.minusDays(14).minusSeconds(1));
+        for (long id : newIds) setSignupAt(id, start.minusDays(14));
+        setSignupAt(lateId, start.plusHours(1));
+
+        var first = alumniRepository.findDiscoveryIds(viewerId, name, List.of(), start, PageRequest.of(0, 8));
+        var second = alumniRepository.findDiscoveryIds(viewerId, name, List.of(), start, PageRequest.of(1, 8));
+        // The repository returns one lookahead row for the service's hasNext check.
+        assertThat(first).hasSize(9);
+        assertThat(first.getLast()).isEqualTo(second.getFirst());
+        var ordered = new ArrayList<>(first.subList(0, 8));
+        ordered.addAll(second);
+        assertThat(ordered).hasSize(16).doesNotHaveDuplicates().doesNotContain(lateId);
+        assertThat(alumniRepository.countAlumniByConditions(viewerId, name, List.of(), start)).isEqualTo(16);
+
+        var expected = new ArrayList<>(oldIds);
+        expected.addAll(newIds);
+        expected.sort(java.util.Comparator.<Long, String>comparing(id -> {
+            String prefix = viewerId + ":" + start + ":";
+            String draw = digest(prefix + id);
+            String extra = digest(prefix + "new:" + id);
+            return newIds.contains(id) && extra.compareTo(draw) < 0 ? extra : draw;
+        }).thenComparingLong(Long::longValue));
+        assertThat(ordered).containsExactlyElementsOf(expected);
+        var fullPage = PageRequest.of(0, 50);
+        assertThat(alumniRepository.findDiscoveryIds(viewerId, name, List.of(), start, fullPage))
+                .containsExactlyElementsOf(ordered);
+        var nextVisit = alumniRepository.findDiscoveryIds(viewerId, name, List.of(), start.plusHours(2), fullPage);
+        assertThat(nextVisit).contains(lateId);
+        assertThat(nextVisit.stream().filter(id -> id != lateId).toList()).isNotEqualTo(ordered);
+    }
+
+    private String digest(String input) {
+        return org.springframework.util.DigestUtils.md5DigestAsHex(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private void setSignupAt(long id, LocalDateTime createdAt) {
+        jdbc.update("update users set created_at = ? where user_id = ?", createdAt, id);
+    }
+
+    private long createAlumnus(String name, Tag... tags) {
         var member = user(name);
         member.changeStatus(UserStatus.ACTIVE);
         em.persist(UserProfile.builder().user(member).build());
         for (Tag tag : tags) {
             em.persist(UserTagMap.builder().userId(member.getUserId()).tagId(tag.getId()).build());
         }
+        return member.getUserId();
     }
 
     @ParameterizedTest

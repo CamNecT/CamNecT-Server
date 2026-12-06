@@ -8,7 +8,9 @@ import CamNecT.server.domain.users.model.QUserTagMap;
 import CamNecT.server.domain.users.model.UserStatus;
 import CamNecT.server.domain.users.model.Users;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.core.types.dsl.CaseBuilder;
 import com.querydsl.core.types.dsl.Expressions;
+import com.querydsl.core.types.dsl.StringExpression;
 import com.querydsl.core.types.dsl.NumberExpression;
 import com.querydsl.core.types.dsl.NumberPath;
 import com.querydsl.jpa.JPAExpressions;
@@ -20,6 +22,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 
@@ -27,6 +30,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AlumniRepositoryImpl implements AlumniRepositoryCustom {
 
+    private static final int NEW_MEMBER_DAYS = 14;
     private final JPAQueryFactory queryFactory;
 
     @Override
@@ -66,8 +70,29 @@ public class AlumniRepositoryImpl implements AlumniRepositoryCustom {
     }
 
     @Override
-    public long countAlumniByConditions(Long myId, String name, List<Long> tagIdList) {
-        return matchingAlumni(myId, name, tagIdList).select(QUsers.users.userId.count()).fetchOne();
+    public List<Long> findDiscoveryIds(Long myId, String name, List<Long> tagIdList, LocalDateTime started,
+                                       Pageable pageable) {
+        QUsers user = QUsers.users;
+        String seed = myId + ":" + started + ":";
+        StringExpression draw = Expressions.stringTemplate("md5(concat({0}, str({1})))", seed, user.userId);
+        StringExpression extraDraw = Expressions.stringTemplate("md5(concat({0}, str({1})))", seed + "new:", user.userId);
+        // Lower hashes appear first. New members get the better of two independent draws.
+        StringExpression rank = new CaseBuilder().when(user.createdAt.goe(started.minusDays(NEW_MEMBER_DAYS)))
+                .then(Expressions.stringTemplate("least({0}, {1})", draw, extraDraw)).otherwise(draw);
+        return matchingAlumni(myId, name, tagIdList)
+                .select(user.userId)
+                .where(user.createdAt.loe(started))
+                .orderBy(rank.asc(), user.userId.asc())
+                .offset(pageable.getOffset())
+                .limit(pageable.getPageSize() + 1)
+                .fetch();
+    }
+
+    @Override
+    public long countAlumniByConditions(Long myId, String name, List<Long> tagIdList, LocalDateTime started) {
+        QUsers user = QUsers.users;
+        return matchingAlumni(myId, name, tagIdList).where(user.createdAt.loe(started))
+                .select(user.userId.count()).fetchOne();
     }
 
     private JPAQuery<Users> matchingAlumni(Long myId, String name, List<Long> tagIdList) {
