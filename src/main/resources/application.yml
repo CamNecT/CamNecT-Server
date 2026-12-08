@@ -49,6 +49,8 @@ app:
     redis:
       key-prefix: ${REDIS_AUTH_KEY_PREFIX:camnect:auth:session:}
     email-verification:
+      fallback-username: ${MAIL_FALLBACK_USERNAME:}
+      fallback-password: ${MAIL_FALLBACK_PASSWORD:}
       expiration-minutes: 30
       resend-cooldown-seconds: ${EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS:60}
   redis:
