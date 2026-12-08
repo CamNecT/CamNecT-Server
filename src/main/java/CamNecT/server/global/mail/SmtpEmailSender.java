@@ -21,6 +21,7 @@ import org.springframework.util.StringUtils;
 public class SmtpEmailSender implements EmailSender {
 
     private final JavaMailSender mailSender;
+    private final VerificationMailDelivery verificationDelivery;
 
     @Value("${spring.mail.username:}")
     private String from;
@@ -80,7 +81,7 @@ public class SmtpEmailSender implements EmailSender {
             // 보안상 code는 로그에 남기지 않는 편이 좋습니다.
             log.debug("[mail] sending verification code");
             helper.setText(text, html); //html 우선. html이 안되는 환경이면 text
-            mailSender.send(mimeMessage);
+            verificationDelivery.send(mimeMessage);
         } catch (MessagingException | MailException | java.io.UnsupportedEncodingException e) {
             log.error("[mail] send failed. errorType={}", e.getClass().getSimpleName());
             throw new CustomException(VerificationErrorCode.MAIL_SEND_FAILED, e);

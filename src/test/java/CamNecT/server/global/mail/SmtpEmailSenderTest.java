@@ -25,7 +25,7 @@ class SmtpEmailSenderTest {
         var transport = mock(JavaMailSender.class);
         var message = new MimeMessage(Session.getInstance(new Properties()));
         when(transport.createMimeMessage()).thenReturn(message);
-        var sender = new SmtpEmailSender(transport);
+        var sender = new SmtpEmailSender(transport, new VerificationMailDelivery(transport, null));
         ReflectionTestUtils.setField(sender, "from", "sender@example.org");
 
         sender.sendEmailVerificationCode("reader@example.org", "012345", 7, purpose);
