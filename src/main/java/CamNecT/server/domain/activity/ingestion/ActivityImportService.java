@@ -7,6 +7,7 @@ import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivityTag;
 import CamNecT.server.domain.activity.repository.external_activity.ExternalActivityRepository;
 import CamNecT.server.domain.activity.repository.external_activity.ExternalActivityTagRepository;
+import CamNecT.server.global.tag.ReaderTagIds;
 import CamNecT.server.global.tag.repository.TagRepository;
 import CamNecT.server.domain.users.model.UserRole;
 import CamNecT.server.domain.users.model.UserStatus;
@@ -58,10 +59,8 @@ public class ActivityImportService {
             throw new CustomException(ErrorCode.BAD_REQUEST);
         // One configured author row serializes imports, including the first insertion of a source ID.
         var author = lockAuthor();
-        List<Long> tagIds = request.tagIds() == null ? List.of() : request.tagIds();
-        if (!tagIds.isEmpty() && (student || new HashSet<>(tagIds).size() != tagIds.size()
-                || tags.findExistingActiveIds(tagIds).size() != tagIds.size()))
-            throw new CustomException(ErrorCode.BAD_REQUEST);
+        // Keep the signed payload and source hash intact. Only persistence uses the translated IDs.
+        List<Long> tagIds = activeImportTagIds(request.tagIds(), student);
         String sourceId = (student ? "KONKUK_STUDENT_238#" : "KONKUK_JOB_4084#") + request.articleId();
         if (student && request.thumbnail() != null) throw new CustomException(ErrorCode.BAD_REQUEST);
         var entry = imports.findByIdForUpdate(sourceId).orElse(null);
@@ -147,6 +146,16 @@ public class ActivityImportService {
         if (author.getStatus() != UserStatus.ACTIVE || (author.getRole() != UserRole.ADMIN && !isServiceAuthor))
             throw new CustomException(ErrorCode.FORBIDDEN);
         return author;
+    }
+
+    private List<Long> activeImportTagIds(List<Long> submitted, boolean student) {
+        if (submitted == null || submitted.isEmpty()) return List.of();
+        if (student || new HashSet<>(submitted).size() != submitted.size())
+            throw new CustomException(ErrorCode.BAD_REQUEST);
+        List<Long> ids = submitted.stream().map(ReaderTagIds::canonicalId).distinct().toList();
+        if (tags.findExistingActiveIds(ids).size() != ids.size())
+            throw new CustomException(ErrorCode.BAD_REQUEST);
+        return ids;
     }
 
     private List<Long> storedTagIds(ExternalActivity activity) {

@@ -3,6 +3,7 @@ package CamNecT.server.domain.activity.ingestion;
 import CamNecT.server.domain.activity.model.enums.ActivityCategory;
 import CamNecT.server.domain.activity.repository.external_activity.ExternalActivityRepository;
 import CamNecT.server.domain.activity.repository.external_activity.ExternalActivityTagRepository;
+import CamNecT.server.global.tag.ReaderTagIds;
 import CamNecT.server.global.tag.model.Tag;
 import CamNecT.server.global.tag.model.TagCategory;
 import CamNecT.server.global.tag.repository.TagCategoryRepository;
@@ -58,6 +59,10 @@ class ActivityImportIntegrationTest {
     @LocalServerPort int port;
     long authorId;
     long tagId;
+
+    @BeforeAll static void keepSyntheticTagIdsOutsideTheReaderCatalog(@Autowired JdbcTemplate jdbc) {
+        jdbc.execute("alter table tags alter column tag_id restart with 10000");
+    }
 
     @BeforeEach void setup() {
         imports.deleteAll();
@@ -218,6 +223,53 @@ class ActivityImportIntegrationTest {
         assertThat(post(enriched).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(activityTags.findTagsForDetail(id)).extracting(tag -> tag.id()).containsExactly(tagId);
         assertThat(activities.count()).isOne();
+    }
+
+    @Test void acceptsFiveActiveTagsAndRejectsSix() throws Exception {
+        var category = tags.findById(tagId).orElseThrow().getCategory();
+        List<Long> ids = new ArrayList<>(List.of(tagId));
+        for (int index = 1; index < 6; index++) {
+            ids.add(tags.save(Tag.builder().category(category).name("분야 " + index).build()).getId());
+        }
+        var feed = payload(1);
+        feed.put("tagIds", ids);
+        assertThat(post(feed).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(imports.count()).isZero();
+        var five = ids.subList(0, 5);
+        feed.put("tagIds", five);
+        var result = post(feed);
+        assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+        long id = result.getBody().at("/data/activityId").asLong();
+        assertThat(activityTags.findTagsForDetail(id)).extracting(tag -> tag.id())
+                .containsExactlyInAnyOrderElementsOf(five);
+    }
+
+    @Test void signedJobMapsHistoricalIdsAndKeepsOneRowPerCanonicalTag() throws Exception {
+        var categoryId = tags.findById(tagId).orElseThrow().getCategory().getId();
+        var canonical = List.of(112L, 117L, 118L, 122L);
+        for (long id : canonical) {
+            if (!tags.existsById(id))
+                jdbc.update("insert into tags(tag_id, tag_category_id, name, active, created_at) " +
+                        "values (?, ?, ?, true, current_timestamp)", id, categoryId, "canonical " + id);
+        }
+        var feed = payload(1);
+        feed.put("tagIds", List.of(84L, Long.MAX_VALUE));
+        assertThat(post(feed).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(imports.count()).isZero();
+        feed.put("tagIds", List.of(84L, 118L, 19L, 85L, 90L));
+        var first = post(feed);
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+        long activityId = first.getBody().at("/data/activityId").asLong();
+        assertThat(activityTags.findTagsForDetail(activityId)).extracting(tag -> tag.id())
+                .containsExactlyInAnyOrderElementsOf(canonical);
+        assertThat(post(feed).getBody().at("/data/status").asText()).isEqualTo("UNCHANGED");
+        feed.put("contentHash", "c".repeat(64));
+        assertThat(post(feed).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        feed.remove("thumbnail");
+        String studentPath = ActivityImportAuth.STUDENT_PATH;
+        assertThat(postTo(feed, SECRET, Instant.now().getEpochSecond(), studentPath, studentPath).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(imports.count()).isOne();
     }
 
     @Test void duplicateInactiveOrUnknownTagsAreRejected() throws Exception {
@@ -415,7 +467,7 @@ class ActivityImportIntegrationTest {
     @Test
     @EnabledIfEnvironmentVariable(named = "CRAWLER_LIVE_CAPTURE", matches = "true")
     void actualPythonPublisherUploadsCapturedArticlesWithOptionalTags() throws Exception {
-        // Match the real reader's vocabulary in this disposable H2 database.
+        // Seed the active catalog exposed after the historical reader IDs were merged.
         long category = tags.findById(tagId).orElseThrow().getCategory().getId();
         var runtime = Path.of(Objects.requireNonNull(System.getenv("CAMNECT_TEST_READER_PATH"),
                 "Set CAMNECT_TEST_READER_PATH to the extracted production crawler runtime"));
@@ -425,10 +477,11 @@ class ActivityImportIntegrationTest {
         }
         dictionary.fields().forEachRemaining(tag -> jdbc.update(
                 "MERGE INTO tags (tag_id,name,tag_category_id,active,created_at) KEY(tag_id) VALUES (?,?,?,true,CURRENT_TIMESTAMP)",
-                Long.valueOf(tag.getKey()), tag.getValue().asText(), category));
+                ReaderTagIds.canonicalId(Long.parseLong(tag.getKey())), tag.getValue().asText(), category));
+        Path capture = Path.of(System.getenv().getOrDefault("CAMNECT_TEST_CAPTURE_DIR", "crawlers/konkuk-job/data/smoke"));
         var builder = new ProcessBuilder(System.getenv().getOrDefault("CAMNECT_TEST_PYTHON",
                 "crawlers/konkuk-job/.venv/Scripts/python.exe"), "-m", "konkuk_job", "--data-dir",
-                System.getenv().getOrDefault("CAMNECT_TEST_CAPTURE_DIR", "crawlers/konkuk-job/data/smoke"),
+                capture.toString(),
                 "--publish-only", "--max-articles", "49", "--allow-local-api");
         builder.environment().put("PYTHONPATH", runtime.toAbsolutePath().toString());
         builder.environment().put("JOB_TAG_PUBLICATION_MODE", "tagged");
@@ -453,6 +506,33 @@ class ActivityImportIntegrationTest {
         for (var item : activities.findAll()) {
             assertThat(service.getActivityDetail(authorId, item.getActivityId()).activity().getOfficialUrl()).contains("job.konkuk.ac.kr");
         }
+        int withTags = 0;
+        int aliases = 0;
+        for (var entry : imports.findAll()) {
+            String article = entry.getSourceId().substring("KONKUK_JOB_4084#".length());
+            Path directory = capture.resolve("tag-decisions/4084/v1.3.1").resolve(article);
+            String version = (entry.getSourceRevision() / 1000) + "-";
+            List<Path> matches;
+            try (var files = Files.list(directory)) {
+                matches = files.filter(file -> file.getFileName().toString().startsWith(version)).toList();
+            }
+            assertThat(matches).as("reader receipt for %s", article).hasSize(1);
+            var decision = mapper.readTree(matches.getFirst().toFile());
+            assertThat(decision.path("articleId").asText()).isEqualTo(article);
+            var rawIds = decision.at("/result/assigned_tag_ids");
+            assertThat(rawIds.isArray()).isTrue();
+            Set<Long> expected = new LinkedHashSet<>();
+            for (var raw : rawIds) {
+                long active = ReaderTagIds.canonicalId(raw.longValue());
+                expected.add(active);
+                if (active != raw.longValue()) aliases++;
+            }
+            if (!expected.isEmpty()) withTags++;
+            assertThat(activityTags.findTagsForDetail(entry.getActivityId())).as("stored tags for %s", article)
+                    .extracting(tag -> tag.id()).containsExactlyInAnyOrderElementsOf(expected);
+        }
+        assertThat(withTags).isBetween(1, created - 1);
+        assertThat(aliases).isPositive();
         // A complete second delivery must be idempotent through the real HTTP boundary.
         process = builder.start();
         assertThat(process.waitFor(180, TimeUnit.SECONDS)).isTrue();
