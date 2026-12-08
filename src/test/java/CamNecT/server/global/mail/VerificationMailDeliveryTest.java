@@ -21,7 +21,7 @@ import static org.mockito.Mockito.*;
 
 class VerificationMailDeliveryTest {
     private final JavaMailSender primary = mock(JavaMailSender.class);
-    private final JavaMailSenderImpl backup = mock(JavaMailSenderImpl.class);
+    private final GmailVerificationBackup backup = mock(GmailVerificationBackup.class);
     private final VerificationMailDelivery route = new VerificationMailDelivery(primary, backup);
     private final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()));
 
@@ -43,7 +43,7 @@ class VerificationMailDeliveryTest {
     @Test
     void rejectedAuthenticationSendsSameCodeOnceFromBackup() throws Exception {
         doThrow(new MailAuthenticationException("rejected")).when(primary).send(message);
-        when(backup.getUsername()).thenReturn("backup@example.org");
+        when(backup.address()).thenReturn("backup@example.org");
         route.send(message);
         verify(backup, times(1)).send(message);
         assertThat(((InternetAddress) message.getFrom()[0]).getAddress()).isEqualTo("backup@example.org");
@@ -60,7 +60,7 @@ class VerificationMailDeliveryTest {
                 throw new MessagingException("unavailable before SMTP submission");
             }
         };
-        when(backup.getUsername()).thenReturn("backup@example.org");
+        when(backup.address()).thenReturn("backup@example.org");
         new VerificationMailDelivery(unavailable, backup).send(message);
         verify(backup).send(message);
     }
@@ -90,9 +90,9 @@ class VerificationMailDeliveryTest {
     }
 
     @Test
-    void bothAccountsRejectedReturnsFailureToExistingRetryQueue() {
+    void bothAccountsRejectedReturnsFailureToExistingRetryQueue() throws Exception {
         doThrow(new MailAuthenticationException("primary")).when(primary).send(message);
-        when(backup.getUsername()).thenReturn("backup@example.org");
+        when(backup.address()).thenReturn("backup@example.org");
         var rejected = new MailAuthenticationException("backup");
         doThrow(rejected).when(backup).send(message);
         assertThatThrownBy(() -> route.send(message)).isSameAs(rejected);

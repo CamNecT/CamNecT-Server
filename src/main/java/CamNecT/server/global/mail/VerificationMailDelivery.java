@@ -10,7 +10,6 @@ import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -21,16 +20,18 @@ import java.io.UnsupportedEncodingException;
 class VerificationMailDelivery {
 
     private final JavaMailSender primary;
-    private final JavaMailSenderImpl fallback;
+    private final GmailVerificationBackup fallback;
 
     @Autowired
     VerificationMailDelivery(JavaMailSender primary, @Value("${spring.mail.username:}") String primaryAddress,
             @Value("${app.auth.email-verification.fallback-username:}") String address,
-            @Value("${app.auth.email-verification.fallback-password:}") String password) {
-        this(primary, configureFallback(primaryAddress, address, password));
+            @Value("${app.auth.email-verification.fallback-client-id:}") String clientId,
+            @Value("${app.auth.email-verification.fallback-client-secret:}") String clientSecret,
+            @Value("${app.auth.email-verification.fallback-refresh-token:}") String refreshToken) {
+        this(primary, configureFallback(primaryAddress, address, clientId, clientSecret, refreshToken));
     }
 
-    VerificationMailDelivery(JavaMailSender primary, JavaMailSenderImpl fallback) {
+    VerificationMailDelivery(JavaMailSender primary, GmailVerificationBackup fallback) {
         this.primary = primary;
         this.fallback = fallback;
     }
@@ -45,7 +46,7 @@ class VerificationMailDelivery {
             if (message.getHeader("Reply-To") == null && message.getFrom() != null) {
                 message.setReplyTo(message.getFrom());
             }
-            message.setFrom(new InternetAddress(fallback.getUsername(), "캠넥트", "UTF-8"));
+            message.setFrom(new InternetAddress(fallback.address(), "캠넥트", "UTF-8"));
             fallback.send(message);
         }
     }
@@ -58,27 +59,16 @@ class VerificationMailDelivery {
                 && send.getFailedMessages().get(message) == send.getCause();
     }
 
-    private static JavaMailSenderImpl configureFallback(String primary, String address, String password) {
-        if (!StringUtils.hasText(address) && !StringUtils.hasText(password)) return null;
-        if (!StringUtils.hasText(address) || !StringUtils.hasText(password)
-                || address.trim().equalsIgnoreCase(primary.trim())) {
-            log.warn("[mail] Verification backup disabled. Configure a separate account and its app password.");
+    private static GmailVerificationBackup configureFallback(String primary, String address, String clientId,
+            String clientSecret, String refreshToken) {
+        if (!StringUtils.hasText(address) && !StringUtils.hasText(clientId) && !StringUtils.hasText(clientSecret)
+                && !StringUtils.hasText(refreshToken)) return null;
+        if (!StringUtils.hasText(address) || !StringUtils.hasText(clientId) || !StringUtils.hasText(clientSecret)
+                || !StringUtils.hasText(refreshToken) || address.trim().equalsIgnoreCase(primary.trim())) {
+            log.warn("[mail] Verification backup disabled. Check the sender address and OAuth configuration.");
             return null;
         }
-
-        var sender = new JavaMailSenderImpl();
-        sender.setHost("smtp.gmail.com");
-        sender.setPort(587);
-        sender.setUsername(address.trim());
-        sender.setPassword(password);
-        var properties = sender.getJavaMailProperties();
-        properties.setProperty("mail.smtp.auth", "true");
-        properties.setProperty("mail.smtp.starttls.enable", "true");
-        properties.setProperty("mail.smtp.starttls.required", "true");
-        properties.setProperty("mail.smtp.ssl.checkserveridentity", "true");
-        properties.setProperty("mail.smtp.connectiontimeout", "5000");
-        properties.setProperty("mail.smtp.timeout", "5000");
-        properties.setProperty("mail.smtp.writetimeout", "5000");
-        return sender;
+        return new GmailVerificationBackup(address.trim(), clientId, clientSecret, refreshToken,
+                GmailVerificationBackup.httpClient());
     }
 }
