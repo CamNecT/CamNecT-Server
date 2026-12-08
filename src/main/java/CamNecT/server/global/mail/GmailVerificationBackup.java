@@ -8,6 +8,7 @@ import org.springframework.mail.MailSendException;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.HttpClientErrorException;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -52,11 +53,15 @@ class GmailVerificationBackup {
             message.saveChanges();
             message.writeTo(bytes);
             String token = token();
-            http.post().uri("https://gmail.googleapis.com/gmail/v1/users/{sender}/messages/send", address)
+            var result = http.post().uri("https://gmail.googleapis.com/gmail/v1/users/{sender}/messages/send", address)
                     .headers(headers -> headers.setBearerAuth(token))
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("raw", Base64.getUrlEncoder().withoutPadding().encodeToString(bytes.toByteArray())))
                     .retrieve().toBodilessEntity();
+            if (!result.getStatusCode().is2xxSuccessful()) throw new MailSendException("Backup Gmail did not accept the message");
+        } catch (HttpClientErrorException.Unauthorized e) {
+            synchronized (this) { refreshAt = Instant.MIN; }
+            throw new MailSendException("Backup Gmail authorization rejected");
         } catch (IOException | RestClientException e) {
             // Error bodies can include message details. Keep them out of logs and API responses.
             throw new MailSendException("Backup Gmail submission failed");

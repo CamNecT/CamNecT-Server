@@ -72,6 +72,18 @@ class GmailVerificationBackupTest {
     }
 
     @Test
+    void definitiveAuthorizationRejectionForcesRefreshOnTheNextDelivery() throws Exception {
+        String endpoint = "https://gmail.googleapis.com/gmail/v1/users/backup%40example.org/messages/send";
+        token(GmailVerificationBackup.SEND_SCOPE);
+        server.expect(requestTo(endpoint)).andRespond(withUnauthorizedRequest());
+        token(GmailVerificationBackup.SEND_SCOPE);
+        server.expect(requestTo(endpoint)).andRespond(withSuccess());
+        assertThatThrownBy(() -> sender.send(message())).isInstanceOf(MailSendException.class);
+        sender.send(message());
+        server.verify();
+    }
+
+    @Test
     void rejectedRefreshDoesNotSubmitMailOrExposeProviderBody() {
         server.expect(requestTo("https://oauth2.googleapis.com/token")).andRespond(withBadRequest().body("private response"));
         assertThatThrownBy(() -> sender.send(message())).isInstanceOf(MailSendException.class)
