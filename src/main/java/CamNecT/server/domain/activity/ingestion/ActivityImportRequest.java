@@ -17,7 +17,7 @@ public record ActivityImportRequest(
         LocalDate applyEndDate,
         OffsetDateTime applyEndAt,
         @Valid Thumbnail thumbnail,
-        @Size(max = 4) List<@NotNull @Positive Long> tagIds) {
+        @Size(max = 5) List<@NotNull @Positive Long> tagIds) {
     public record Thumbnail(
             @NotBlank @Pattern(regexp = "image/(jpeg|png|webp)") String contentType,
             @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String sha256,
