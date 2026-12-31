@@ -26,7 +26,4 @@ public interface ExternalActivityRepository extends JpaRepository<ExternalActivi
     @Query("select e from ExternalActivity e where e.activityId = :id")
     Optional<ExternalActivity> findByIdForUpdate(@Param("id") Long id);
 
-    @Query("select e.title from ExternalActivity e where e.activityId = :id")
-    Optional<String> findTitleByActivityId(@Param("id") Long id);
-
 }

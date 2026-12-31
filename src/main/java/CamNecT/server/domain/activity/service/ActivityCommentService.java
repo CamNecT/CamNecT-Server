@@ -47,6 +47,7 @@ public class ActivityCommentService {
         requireUser(userId);
         accountAccessGuard.requireAccessibleForUpdate(userId);
         ExternalActivity activity = requireCommentableActivity(activityRepository.findByIdForRead(activityId)
+                .filter(a -> !a.isAwaitingJobTags())
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND)));
         ActivityComment parent = null;
         if (req.parentCommentId() != null) {
@@ -109,7 +110,7 @@ public class ActivityCommentService {
 
     @Transactional(readOnly = true)
     public ActivityCommentListResponse list(Long userId, Long activityId, Long cursorId, int size) {
-        activityRepository.findById(activityId).orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
+        requireReadableActivity(userId, activityId);
         if (cursorId != null && cursorId <= 0) throw new CustomException(CommunityErrorCode.INVALID_CURSOR);
         int limit = Math.clamp(size, 1, 50);
         List<CommentStatus> statuses = VISIBLE_STATUSES;
@@ -147,7 +148,7 @@ public class ActivityCommentService {
 
     @Transactional(readOnly = true)
     public CommentListResponse listReplies(Long userId, Long activityId, Long parentId, Long cursorId, int size) {
-        activityRepository.findById(activityId).orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
+        requireReadableActivity(userId, activityId);
         ActivityComment parent = commentsRepository.findById(parentId)
                 .filter(c -> c.getActivity().getActivityId().equals(activityId)
                         && c.getParent() == null && VISIBLE_STATUSES.contains(c.getStatus()))
@@ -179,6 +180,13 @@ public class ActivityCommentService {
                 deleted ? null : authors.get(c.getUserId()));
     }
 
+    private void requireReadableActivity(Long userId, Long activityId) {
+        activityRepository.findById(activityId)
+                .filter(a -> !a.isAwaitingJobTags() || (userId != null &&
+                        accountAccessGuard.requireAccessible(userId).getRole() == UserRole.ADMIN))
+                .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
+    }
+
     private ExternalActivity requireCommentableActivity(ExternalActivity activity) {
         if (activity.getCategory() != ActivityCategory.CLUB && activity.getCategory() != ActivityCategory.STUDY)
             throw new CustomException(ActivityErrorCode.INVALID_ACTIVITY_CATEGORY);
@@ -189,6 +197,7 @@ public class ActivityCommentService {
         Long activityId = commentsRepository.findActivityIdByCommentId(commentId)
                 .orElseThrow(() -> new CustomException(CommunityErrorCode.COMMENT_NOT_FOUND));
         var activity = activityRepository.findByIdForRead(activityId)
+                .filter(a -> !a.isAwaitingJobTags())
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
         return findCommentForUpdate(commentId, activity)
                 .orElseThrow(() -> new CustomException(CommunityErrorCode.COMMENT_NOT_FOUND));

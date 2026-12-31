@@ -1,6 +1,10 @@
 package CamNecT.server;
 
+import CamNecT.server.domain.activity.ingestion.ActivityImport;
 import CamNecT.server.domain.activity.model.enums.ActivityCategory;
+import CamNecT.server.domain.activity.model.external_activity.ExternalActivityBookmark;
+import CamNecT.server.domain.activity.model.external_activity.ExternalActivityTag;
+import CamNecT.server.domain.activity.repository.external_activity.ExternalActivityBookmarkRepository;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.recruitment.TeamRecruitment;
 import CamNecT.server.domain.activity.repository.recruitment.TeamRecruitmentRepository;
@@ -82,6 +86,7 @@ class ServerQueryIntegrationTest {
     @Autowired AlumniRepository alumniRepository;
     @Autowired ObjectMapper json;
     @Autowired ActivityService activities;
+    @Autowired ExternalActivityBookmarkRepository activityBookmarks;
     @Autowired RecruitmentService recruitmentDetails;
     @Autowired PostService posts;
     @Autowired TransactionTemplate transactions;
@@ -121,6 +126,48 @@ class ServerQueryIntegrationTest {
         em.flush();
         return new ViewTargets(owner.getUserId(), reader.getUserId(), post.getId(), activity.getActivityId(),
                 recruitment.getRecruitId());
+    }
+
+    @Test
+    void jobTagVisibilityPreservesExistingBookmarksAndRecruitments() {
+        var targets = createViewTargets();
+        var activity = em.find(ExternalActivity.class, targets.activity());
+        var source = new ActivityImport("KONKUK_JOB_4084#123456", targets.activity());
+        source.applied(1, "1".repeat(64), "2".repeat(64), null);
+        em.persist(source);
+        em.persist(ExternalActivityBookmark.of(em.find(Users.class, targets.reader()), activity));
+        var category = TagCategory.builder().name("분야").code("visibility").build();
+        em.persist(category);
+        var tag = Tag.builder().name("채용").category(category).build();
+        em.persist(tag);
+        var link = ExternalActivityTag.builder().activity(activity).tag(tag).build();
+        em.persist(link);
+        em.flush();
+        var tagId = tag.getId();
+        assertJobInArchives(targets, true);
+        em.remove(em.find(ExternalActivityTag.class, link.getId()));
+        assertJobInArchives(targets, false);
+        em.persist(ExternalActivityTag.builder().activity(em.getReference(ExternalActivity.class, targets.activity()))
+                .tag(em.getReference(Tag.class, tagId)).build());
+        assertJobInArchives(targets, true);
+    }
+
+    private void assertJobInArchives(ViewTargets targets, boolean visible) {
+        em.flush();
+        em.clear();
+        var page = PageRequest.of(0, 1);
+        var slices = List.of(
+                activityBookmarks.findBookmarkedActivitiesLatestWithCounts(targets.reader(), null, page),
+                activityBookmarks.findBookmarkedActivitiesRecommendedWithCounts(targets.reader(), null, null, page),
+                activityBookmarks.findMyActivitiesLatestWithCounts(targets.owner(), null, page),
+                activityBookmarks.findMyActivitiesRecommendedWithCounts(targets.owner(), null, null, page));
+        for (var slice : slices) {
+            assertThat(slice.getNumberOfElements()).isEqualTo(visible ? 1 : 0);
+            assertThat(slice.hasNext()).isFalse();
+        }
+        assertThat(activityBookmarks.countByActivity_ActivityId(targets.activity())).isOne();
+        var detail = recruitmentDetails.getRecruitmentDetail(targets.reader(), targets.recruitment(), false);
+        assertThat(detail.activityTitle()).isEqualTo(visible ? "공고" : "비공개 공고");
     }
 
     private void readAll(ViewTargets targets) {

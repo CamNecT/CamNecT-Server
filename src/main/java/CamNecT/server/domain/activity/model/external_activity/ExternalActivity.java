@@ -8,6 +8,7 @@ import CamNecT.server.domain.users.model.Users;
 import jakarta.persistence.*;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.SQLRestriction;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -23,6 +24,23 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ExternalActivity {
+
+    // Derived on each read, including for old imports. Keep the managed row accessible
+    // to the importer, expiry scheduler and admins while waiting for a tag.
+    @JsonIgnore
+    @Formula("""
+            (case when exists (select 1 from activity_imports ji
+                               where ji.activity_id = {alias}.activity_id
+                                 and locate('KONKUK_JOB_4084#', ji.source_id) = 1)
+                    and not exists (select 1 from external_activity_tags jt
+                                    where jt.activity_id = {alias}.activity_id)
+                  then true else false end)
+            """)
+    private boolean awaitingJobTags;
+
+    public String titleForRecruitment() {
+        return awaitingJobTags ? "비공개 공고" : title;
+    }
 
     @ColumnDefault("false")
     @Column(name = "moderation_hidden", nullable = false)

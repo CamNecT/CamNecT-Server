@@ -1,5 +1,6 @@
 package CamNecT.server.domain.activity.ingestion;
 
+import CamNecT.server.domain.activity.dto.request.AdminActivityRequest;
 import CamNecT.server.domain.activity.model.enums.ActivityCategory;
 import CamNecT.server.domain.activity.repository.external_activity.ExternalActivityRepository;
 import CamNecT.server.domain.activity.repository.external_activity.ExternalActivityTagRepository;
@@ -14,6 +15,8 @@ import CamNecT.server.domain.users.repository.*;
 import com.fasterxml.jackson.databind.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -70,15 +73,19 @@ class ActivityImportIntegrationTest {
         activities.deleteAll();
         var category = categories.save(TagCategory.builder().name("검색").code("test-" + UUID.randomUUID().toString().substring(0, 12)).build());
         tagId = tags.save(Tag.builder().name("취업").category(category).build()).getId();
-        authorId = new TransactionTemplate(transactionManager).execute(status -> {
-            var user = users.save(Users.builder().username("crawler-" + UUID.randomUUID()).name("캠넥트 활동 안내")
-                    .passwordHash("not-a-login-credential").role(UserRole.ADMIN).status(UserStatus.ACTIVE).build());
-            profiles.save(UserProfile.builder().user(user).build());
-            return user.getUserId();
-        });
+        authorId = createUser(UserRole.ADMIN);
         when(properties.enabled()).thenReturn(true);
         when(properties.sharedSecret()).thenReturn(SECRET);
         when(properties.authorUserId()).thenReturn(authorId);
+    }
+
+    private long createUser(UserRole role) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            var user = users.save(Users.builder().username("crawler-" + UUID.randomUUID()).name("캠넥트 활동 안내")
+                    .passwordHash("not-a-login-credential").role(role).status(UserStatus.ACTIVE).build());
+            profiles.save(UserProfile.builder().user(user).build());
+            return user.getUserId();
+        });
     }
 
     private Map<String, Object> payload(long revision) {
@@ -101,13 +108,37 @@ class ActivityImportIntegrationTest {
         return post(payload, SECRET, Instant.now().getEpochSecond());
     }
 
-    private ResponseEntity<JsonNode> readAsUser(String path) {
+    private ResponseEntity<JsonNode> readAsAuthor(String path) {
+        return readAs(authorId, UserRole.ADMIN, path);
+    }
+
+    private ResponseEntity<JsonNode> readAs(long userId, UserRole role, String path) {
+        return requestAs(userId, role, path, HttpMethod.GET);
+    }
+
+    private ResponseEntity<JsonNode> requestAs(long userId, UserRole role, String path, HttpMethod method) {
         String sessionId = UUID.randomUUID().toString();
-        String access = jwt.generateAccessToken(authorId, UserRole.ADMIN, sessionId);
-        sessions.create(authorId, access, jwt.generateRefreshToken(authorId, UserRole.ADMIN, sessionId));
+        String access = jwt.generateAccessToken(userId, role, sessionId);
+        sessions.create(userId, access, jwt.generateRefreshToken(userId, role, sessionId));
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(access);
-        return http.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+        return http.exchange(path, method, new HttpEntity<>(headers), JsonNode.class);
+    }
+
+    private void assertOnlyActivities(ResponseEntity<JsonNode> response, Long... expectedIds) {
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var data = response.getBody().path("data");
+        assertThat(data.path("numberOfElements").asInt(-1)).isEqualTo(expectedIds.length);
+        assertThat(data.path("last").asBoolean()).isTrue();
+        assertThat(data.path("content").isArray()).isTrue();
+        var ids = new ArrayList<Long>();
+        data.path("content").forEach(item -> ids.add(item.path("activityId").asLong()));
+        assertThat(ids).containsExactlyInAnyOrder(expectedIds);
+    }
+
+    private void assertActivityNotFound(ResponseEntity<JsonNode> response) {
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getBody().path("code").asInt()).isEqualTo(46402);
     }
 
     private ResponseEntity<JsonNode> post(Map<String, Object> payload, String secret, long timestamp) throws Exception {
@@ -164,7 +195,7 @@ class ActivityImportIntegrationTest {
         assertThat(detail.activity().getApplyEndAt()).isEqualTo(Instant.parse("2030-10-30T09:00:00Z"));
         assertThat(detail.author().userId()).isEqualTo(authorId);
         assertThat(activities.findById(id).orElseThrow().getViewCount()).isZero();
-        var response = readAsUser("/api/activity/" + id);
+        var response = readAsAuthor("/api/activity/" + id);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(activities.findById(id).orElseThrow().getViewCount()).isZero();
         assertThat(response.getBody().at("/data/activity/viewCount").asLong()).isZero();
@@ -206,23 +237,92 @@ class ActivityImportIntegrationTest {
         assertThat(imports.count()).isEqualTo(1);
     }
 
-    @Test void untaggedJobIsVisibleAndCanReceiveTagsLater() throws Exception {
+    @ParameterizedTest
+    @ValueSource(longs = {1, 2})
+    void untaggedJobIsOnlyVisibleToAdminsUntilTagsArrive(long revision) throws Exception {
+        long memberId = createUser(UserRole.USER);
+        long adminId = createUser(UserRole.ADMIN);
         var feed = payload(1);
         feed.remove("tagIds");
         var received = post(feed);
         assertThat(received.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(received.getBody().at("/data/status").asText()).isEqualTo("CREATED");
         long id = received.getBody().at("/data/activityId").asLong();
         feed.put("tagIds", List.of());
         assertThat(post(feed).getBody().at("/data/status").asText()).isEqualTo("UNCHANGED");
         assertThat(activityTags.findTagsForDetail(id)).isEmpty();
-        assertThat(readAsUser("/api/activity/" + id).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(readAsUser("/api/activity?category=EXTERNAL&size=20").getBody()
-                .at("/data/content").size()).isOne();
-        var enriched = payload(2);
-        enriched.put("contentHash", "c".repeat(64));
-        assertThat(post(enriched).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        String list = "/api/activity?category=EXTERNAL&size=1";
+        String detail = "/api/activity/" + id;
+        assertOnlyActivities(http.getForEntity("/api/activity", JsonNode.class));
+        assertOnlyActivities(readAs(memberId, UserRole.USER, list));
+        assertOnlyActivities(readAs(adminId, UserRole.ADMIN, list), id);
+        assertActivityNotFound(http.getForEntity(detail, JsonNode.class));
+        assertActivityNotFound(readAs(memberId, UserRole.USER, detail));
+        assertThat(readAs(adminId, UserRole.ADMIN, detail).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(service.getHomeContests(1).items()).isEmpty();
+
+        var enriched = post(payload(revision));
+        assertThat(enriched.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(enriched.getBody().at("/data/status").asText()).isEqualTo(revision == 1 ? "UNCHANGED" : "UPDATED");
+        assertThat(enriched.getBody().at("/data/activityId").asLong()).isEqualTo(id);
         assertThat(activityTags.findTagsForDetail(id)).extracting(tag -> tag.id()).containsExactly(tagId);
         assertThat(activities.count()).isOne();
+        assertThat(imports.count()).isOne();
+        assertOnlyActivities(http.getForEntity(list, JsonNode.class), id);
+        assertOnlyActivities(readAs(memberId, UserRole.USER, list + "&tagIds=" + tagId), id);
+        assertThat(http.getForEntity(detail, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var visible = readAs(memberId, UserRole.USER, detail);
+        assertThat(visible.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(visible.getBody().at("/data/activity/activityId").asLong()).isEqualTo(id);
+        assertThat(service.getHomeContests(1).items()).extracting(item -> item.contestId()).containsExactly(id);
+    }
+
+    @Test void untaggedStudentNoticeAndDirectPostKeepTheirPlacesInThePublicList() throws Exception {
+        var feed = payload(1);
+        feed.remove("thumbnail");
+        feed.remove("tagIds");
+        String path = ActivityImportAuth.STUDENT_PATH;
+        var notice = postTo(feed, SECRET, Instant.now().getEpochSecond(), path, path);
+        assertThat(notice.getStatusCode()).isEqualTo(HttpStatus.OK);
+        long noticeId = notice.getBody().at("/data/activityId").asLong();
+        var direct = service.createAdmin(authorId, new AdminActivityRequest(
+                ActivityCategory.EXTERNAL, (String) feed.get("title"), List.of(), null, null, null, null, null,
+                "https://job.konkuk.ac.kr/bbs/job/4084/1210911/artclView.do", null, null, (String) feed.get("content")));
+        assertThat(post(feed).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(activities.count()).isEqualTo(3);
+        assertThat(imports.count()).isEqualTo(2);
+        assertThat(activityTags.count()).isZero();
+
+        assertOnlyActivities(http.getForEntity("/api/activity?category=EXTERNAL&size=2", JsonNode.class),
+                noticeId, direct.activityId());
+        for (long id : List.of(noticeId, direct.activityId())) {
+            assertThat(http.getForEntity("/api/activity/" + id, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        var contests = service.getHomeContests(2);
+        assertThat(contests.hasMore()).isFalse();
+        assertThat(contests.items()).extracting(item -> item.contestId())
+                .containsExactlyInAnyOrder(noticeId, direct.activityId());
+    }
+
+    @Test void hiddenJobAllowsReadOnlyInspectionWithoutViewsOrBookmarks() throws Exception {
+        long member = createUser(UserRole.USER);
+        var feed = payload(1);
+        feed.remove("tagIds");
+        long id = post(feed).getBody().at("/data/activityId").asLong();
+        String path = "/api/activity/" + id;
+        assertActivityNotFound(http.getForEntity(path + "/comments", JsonNode.class));
+        assertActivityNotFound(readAs(member, UserRole.USER, path + "/comments"));
+        assertActivityNotFound(requestAs(member, UserRole.USER, path + "/views", HttpMethod.POST));
+        assertActivityNotFound(requestAs(member, UserRole.USER, path + "/bookmark", HttpMethod.POST));
+        assertActivityNotFound(requestAs(member, UserRole.USER, path, HttpMethod.DELETE));
+        assertThat(readAsAuthor(path + "/comments").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(requestAs(authorId, UserRole.ADMIN, path + "/views", HttpMethod.POST)
+                .getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(activities.findById(id).orElseThrow().getViewCount()).isZero();
+        assertThat(requestAs(authorId, UserRole.ADMIN, path, HttpMethod.DELETE).getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(activities.findById(id)).isEmpty();
+        assertThat(post(payload(2)).getBody().at("/data/status").asText()).isEqualTo("DELETED");
     }
 
     @Test void acceptsFiveActiveTagsAndRejectsSix() throws Exception {
@@ -283,10 +383,8 @@ class ActivityImportIntegrationTest {
         assertThat(activities.count()).isZero();
         assertThat(imports.count()).isZero();
         assertThat(activityTags.count()).isZero();
-        var list = readAsUser("/api/activity?category=EXTERNAL&size=20");
-        assertThat(list.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(list.getBody().at("/data/content").size()).isZero();
-        assertThat(readAsUser("/api/activity/" + Long.MAX_VALUE).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertOnlyActivities(readAsAuthor("/api/activity?category=EXTERNAL&size=20"));
+        assertActivityNotFound(readAsAuthor("/api/activity/" + Long.MAX_VALUE));
     }
 
     @Test void laterSourceRevisionPreservesExistingTagSet() throws Exception {
@@ -309,6 +407,8 @@ class ActivityImportIntegrationTest {
         tx.executeWithoutResult(status -> activityTags.save(
                 CamNecT.server.domain.activity.model.external_activity.ExternalActivityTag.builder()
                         .activity(activities.getReferenceById(id)).tag(tags.getReferenceById(tagId)).build()));
+        assertOnlyActivities(http.getForEntity("/api/activity", JsonNode.class), id);
+        assertThat(http.getForEntity("/api/activity/" + id, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.OK);
         var changed = payload(2);
         changed.put("title", "Changed at source");
         changed.put("contentHash", "c".repeat(64));
@@ -323,9 +423,10 @@ class ActivityImportIntegrationTest {
         assertThat(post(payload(1)).getStatusCode()).isEqualTo(HttpStatus.OK);
         long id = imports.findAll().getFirst().getActivityId();
         activityTags.deleteAll();
-        assertThat(readAsUser("/api/activity/" + id).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(readAsUser("/api/activity?category=EXTERNAL&size=20").getBody()
-                .at("/data/content").size()).isOne();
+        assertThat(readAsAuthor("/api/activity/" + id).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertOnlyActivities(readAsAuthor("/api/activity?category=EXTERNAL&size=20"), id);
+        assertActivityNotFound(http.getForEntity("/api/activity/" + id, JsonNode.class));
+        assertOnlyActivities(http.getForEntity("/api/activity", JsonNode.class));
         assertThat(post(payload(2)).getBody().at("/data/status").asText()).isEqualTo("MANUAL_OVERRIDE");
     }
 
@@ -441,7 +542,7 @@ class ActivityImportIntegrationTest {
         when(properties.authorUsername()).thenReturn("camnect");
         assertThat(post(payload(1), "wrong-secret-key", Instant.now().getEpochSecond()).getStatusCode())
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(readAsUser("/api/admin/verification/documents").getStatusCode())
+        assertThat(readAsAuthor("/api/admin/verification/documents").getStatusCode())
                 .isEqualTo(HttpStatus.FORBIDDEN);
 
         var response = post(payload(1));
@@ -500,7 +601,7 @@ class ActivityImportIntegrationTest {
         assertThat(imports.count()).isEqualTo(created);
         assertThat(activities.count()).isEqualTo(created);
         assertThat(service.getActivities(authorId, ActivityCategory.EXTERNAL, null, null, "LATEST", PageRequest.of(0, 100)).getContent()).hasSize(created);
-        var listed = readAsUser("/api/activity?category=EXTERNAL&size=100");
+        var listed = readAsAuthor("/api/activity?category=EXTERNAL&size=100");
         assertThat(listed.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(listed.getBody().at("/data/content").size()).isEqualTo(created);
         for (var item : activities.findAll()) {

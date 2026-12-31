@@ -78,7 +78,8 @@ public class RecruitmentService {
         }
 
         //대외활동 검증
-        ExternalActivity activity = activityRepository.findByIdForUpdate(request.activityId()).orElseThrow(
+        ExternalActivity activity = activityRepository.findByIdForUpdate(request.activityId())
+                .filter(a -> !a.isAwaitingJobTags()).orElseThrow(
                 ()-> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND)
         );
 
@@ -112,9 +113,9 @@ public class RecruitmentService {
                 .get(recruitment.getUserId());
 
         //북마크 여부 및 본인 글 여부 확인
-        String activityTitle = activityRepository.findTitleByActivityId(recruitment.getActivityId()).orElseThrow(
-                () -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND)
-        );
+        String activityTitle = activityRepository.findById(recruitment.getActivityId())
+                .map(ExternalActivity::titleForRecruitment)
+                .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
         boolean isBookmarked = bookmarkRepository.existsByUserIdAndRecruitId(currentUserId, recruitmentId);
         boolean isMine = recruitment.getUserId().equals(currentUserId);
 
