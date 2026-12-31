@@ -76,7 +76,8 @@ public class ReportTargetResolver {
             case ACTIVITY_COMMENT -> {
                 Long id = requiredTargetId(request);
                 Long activityId = activityComments.findActivityIdByCommentId(id).orElseThrow(this::invalidTarget);
-                activityRepository.findByIdForRead(activityId).orElseThrow(this::invalidTarget);
+                activityRepository.findByIdForRead(activityId).filter(a -> !a.isAwaitingJobTags())
+                        .orElseThrow(this::invalidTarget);
                 var comment = activityComments.findByIdAndStatusForRead(id, CommentStatus.PUBLISHED).orElseThrow(this::invalidTarget);
                 yield contentTarget(request, id, comment.getUserId());
             }
@@ -147,6 +148,7 @@ public class ReportTargetResolver {
 
     private ResolvedTarget fromActivity(ReportCreateRequest request) {
         ExternalActivity activity = activityRepository.findById(requiredTargetId(request))
+                .filter(a -> !a.isAwaitingJobTags())
                 .orElseThrow(this::invalidTarget);
         if (activity.getUser() == null) {
             throw invalidTarget();
@@ -201,6 +203,7 @@ public class ReportTargetResolver {
 
     private ResolvedTarget fromActivityForCreateLocked(ReportCreateRequest request) {
         ExternalActivity activity = activityRepository.findByIdForRead(requiredTargetId(request))
+                .filter(a -> !a.isAwaitingJobTags())
                 .orElseThrow(this::invalidTarget);
         if (activity.getUser() == null) {
             throw invalidTarget();

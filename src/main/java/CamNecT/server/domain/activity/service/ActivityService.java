@@ -268,6 +268,7 @@ public class ActivityService {
         accountAccessGuard.requireAccessibleForUpdate(userId);
 
         ExternalActivity activity = activityRepository.findByIdForUpdate(activityId)
+                .filter(a -> !a.isAwaitingJobTags())
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
 
         if (activity.getUser() == null || !Objects.equals(activity.getUser().getUserId(), userId)) {
@@ -488,6 +489,7 @@ public class ActivityService {
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
 
         boolean isAdmin = actor.getRole() == UserRole.ADMIN;
+        if (activity.isAwaitingJobTags() && !isAdmin) throw new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND);
         boolean isAuthor =  activity.getUser() != null && Objects.equals(activity.getUser().getUserId(), userId);
 
 
@@ -539,16 +541,24 @@ public class ActivityService {
 
     @Transactional
     public void recordView(Long userId, Long activityId) {
-        activityRepository.findByIdForUpdate(activityId)
+        var viewed = activityRepository.findByIdForUpdate(activityId)
+                .filter(activity -> canView(activity, userId))
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
+        if (viewed.isAwaitingJobTags()) return; // Admin inspection is not a public view.
         if (viewCountWindow.claim(ViewCountWindow.Target.ACTIVITY, activityId, userId)) {
             activityRepository.incrementViews(activityId);
         }
     }
 
+    private boolean canView(ExternalActivity activity, Long userId) {
+        return !activity.isAwaitingJobTags()
+                || (userId != null && userRepository.existsByUserIdAndRole(userId, UserRole.ADMIN));
+    }
+
     public ActivityDetailResponse getActivityDetail(Long userId, Long activityId) {
         // 1. 메인 활동 조회
         ExternalActivity activity = activityRepository.findById(activityId)
+                .filter(a -> canView(a, userId))
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
 
         // 3. 첨부파일 조회 (카테고리 조건)
@@ -649,6 +659,7 @@ public class ActivityService {
 
         // 1. 대외활동 조회
         ExternalActivity activity = activityRepository.findByIdForUpdate(activityId)
+                .filter(a -> !a.isAwaitingJobTags())
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
 
         // 2. 스터디와 동아리만 모집 마감 가능 (대외활동, 취업정보는 불가)
@@ -702,6 +713,8 @@ public class ActivityService {
         // 삭제·수정과 북마크 변경을 동일 활동 행 기준으로 직렬화한다.
         ExternalActivity activity = activityRepository.findByIdForUpdate(activityId)
                 .orElseThrow(() -> new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND));
+
+        if (activity.isAwaitingJobTags()) throw new CustomException(ActivityErrorCode.ACTIVITY_NOT_FOUND);
 
         // 북마크 존재 여부 확인
         Optional<ExternalActivityBookmark> bookmarkOpt =

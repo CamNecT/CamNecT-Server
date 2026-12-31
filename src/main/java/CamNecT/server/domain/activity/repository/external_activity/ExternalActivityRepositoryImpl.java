@@ -7,6 +7,8 @@ import CamNecT.server.domain.activity.model.enums.ActivityStatus;
 import CamNecT.server.domain.activity.model.external_activity.ExternalActivity;
 import CamNecT.server.domain.activity.model.external_activity.QExternalActivity;
 import CamNecT.server.domain.activity.model.external_activity.QExternalActivityBookmark;
+import CamNecT.server.domain.users.model.QUsers;
+import CamNecT.server.domain.users.model.UserRole;
 import com.querydsl.core.Tuple;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.dsl.BooleanExpression;
@@ -49,6 +51,7 @@ public class ExternalActivityRepositoryImpl implements ExternalActivityRepositor
                 .select(externalActivity.activityId)
                 .from(externalActivity)
                 .where(
+                        visibleTo(userId),
                         categoryEq(category),
                         titleContains(title),
                         hasAllTags(tagIds)
@@ -148,6 +151,14 @@ public class ExternalActivityRepositoryImpl implements ExternalActivityRepositor
         return new SliceImpl<>(content, pageable, hasNext);
     }
 
+    private BooleanExpression visibleTo(Long userId) {
+        BooleanExpression visible = externalActivity.awaitingJobTags.isFalse();
+        if (userId == null) return visible;
+        QUsers viewer = QUsers.users;
+        return visible.or(JPAExpressions.selectOne().from(viewer)
+                .where(viewer.userId.eq(userId), viewer.role.eq(UserRole.ADMIN)).exists());
+    }
+
     private BooleanExpression categoryEq(ActivityCategory category) {
         return category != null ? externalActivity.category.eq(category) : null;
     }
@@ -223,7 +234,8 @@ public class ExternalActivityRepositoryImpl implements ExternalActivityRepositor
                 .leftJoin(b).on(b.activity.activityId.eq(ea.activityId))
                 .where(
                         category != null ? ea.category.eq(category) : null,
-                        ea.status.eq(ActivityStatus.OPEN)
+                        ea.status.eq(ActivityStatus.OPEN),
+                        ea.awaitingJobTags.isFalse()
                 )
                 .groupBy(ea.activityId)
                 .orderBy(

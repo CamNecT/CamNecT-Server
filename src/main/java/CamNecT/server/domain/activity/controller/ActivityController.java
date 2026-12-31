@@ -41,7 +41,7 @@ public class ActivityController {
 
     @Operation(
             summary = "대외활동 목록 조회",
-            description = "카테고리(enum타입 - STUDY, CLUB, EXTERNAL, RECRUITMENT), 태그, 제목, 정렬 기준(enum타입 - RECOMMEND, DEADLINE, BOOKMARK, RECRUIT, LATEST), 을 적용하여 활동 목록을 무한 스크롤(Slice) 방식으로 조회합니다."
+            description = "카테고리(STUDY, CLUB, EXTERNAL, RECRUITMENT), 태그, 제목, 정렬 기준(RECOMMEND, DEADLINE, BOOKMARK, RECRUIT, LATEST)을 적용하여 활동 목록을 무한 스크롤(Slice) 방식으로 조회합니다. 취업팀 자동 수집 공고는 태그가 붙기 전까지 관리자에게만 표시됩니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
@@ -98,7 +98,7 @@ public class ActivityController {
         return ApiResponse.success("수정이 완료되었습니다.");
     }
 
-    @Operation(summary = "대외활동 상세 조회", description = "상세 데이터를 조회합니다. 실제 열람은 별도 조회수 API로 집계합니다.")
+    @Operation(summary = "대외활동 상세 조회", description = "태그가 없는 취업팀 자동 수집 공고는 관리자만 조회할 수 있으며, 그 외에는 404(46402)를 반환합니다. 실제 열람은 별도 조회수 API로 집계합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "요청 성공", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "40000 경로·쿼리 자료형 또는 요청값 검증 실패", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

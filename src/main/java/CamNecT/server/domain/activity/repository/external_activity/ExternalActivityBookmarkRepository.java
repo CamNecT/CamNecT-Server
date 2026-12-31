@@ -29,6 +29,7 @@ public interface ExternalActivityBookmarkRepository extends JpaRepository<Extern
       from ExternalActivityBookmark ub
       join ub.activity a
       where ub.user.userId = :userId
+        and a.awaitingJobTags = false
         and (:cursorId is null or a.activityId < :cursorId)
       order by a.activityId desc
     """)
@@ -50,6 +51,7 @@ public interface ExternalActivityBookmarkRepository extends JpaRepository<Extern
       join ub.activity a
       join ExternalActivityBookmark b2 on b2.activity = a
       where ub.user.userId = :userId
+        and a.awaitingJobTags = false
       group by a
       having (
           :cursorValue is null
@@ -74,6 +76,7 @@ public interface ExternalActivityBookmarkRepository extends JpaRepository<Extern
              (select count(b2) from ExternalActivityBookmark b2 where b2.activity = a) as bookmarkCnt
       from ExternalActivity a
       where a.user.userId = :userId
+        and a.awaitingJobTags = false
         and (:cursorId is null or a.activityId < :cursorId)
       order by a.activityId desc
     """)
@@ -94,6 +97,7 @@ public interface ExternalActivityBookmarkRepository extends JpaRepository<Extern
     from ExternalActivity a
     left join ExternalActivityBookmark b2 on b2.activity = a
     where a.user.userId = :userId
+      and a.awaitingJobTags = false
     group by a
     having (
          :cursorValue is null

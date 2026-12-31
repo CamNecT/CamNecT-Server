@@ -36,7 +36,7 @@ public class RecruitmentArchiveAssembler {
                 .collect(Collectors.toSet());
 
         Map<Long, String> activityTitleMap = externalActivityRepository.findAllById(activityIds).stream()
-                .collect(Collectors.toMap(ExternalActivity::getActivityId, ExternalActivity::getTitle));
+                .collect(Collectors.toMap(ExternalActivity::getActivityId, ExternalActivity::titleForRecruitment));
 
         Set<Long> authorIds = recruits.stream()
                 .map(TeamRecruitment::getUserId)
